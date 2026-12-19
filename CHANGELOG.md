@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-18
+
 ### Added
 
 - OBS can run on another computer, such as a separate streaming PC or a
@@ -18,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   restarts. macOS and Linux only for now. ([#14](https://github.com/CleverTrou/Vital-Sign/pull/14))
 - The control app shows where `overlay.html` is, under **OBS overlay**, with
   a **Copy path** button for OBS's Browser Source (Local file). It also warns
-  when `WS_PORT` is not 8765, the port the overlay connects to.
+  when `WS_PORT` is not 8765, the port the overlay connects to. ([#16](https://github.com/CleverTrou/Vital-Sign/pull/16))
 
 ## [0.3.0] - 2026-10-13
 
@@ -122,7 +124,8 @@ First version.
 - The SpO₂ severity marker was never styled.
 - The heart icon was clipped in OBS.
 
-[Unreleased]: https://github.com/CleverTrou/Vital-Sign/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/CleverTrou/Vital-Sign/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/CleverTrou/Vital-Sign/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/CleverTrou/Vital-Sign/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/CleverTrou/Vital-Sign/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/CleverTrou/Vital-Sign/tree/v0.1.0
