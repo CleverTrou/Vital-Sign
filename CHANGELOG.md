@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   opens an SSH tunnel to it beside the bridge, so the overlay there connects
   as if the bridge were local. It reconnects by itself when that computer
   restarts. macOS and Linux only for now. ([#14](https://github.com/CleverTrou/Vital-Sign/pull/14))
+- The control app shows where `overlay.html` is, under **OBS overlay**, with
+  a **Copy path** button for OBS's Browser Source (Local file). It also warns
+  when `WS_PORT` is not 8765, the port the overlay connects to.
 
 ## [0.3.0] - 2026-10-13
 

@@ -147,6 +147,9 @@ numbers, and choosing sources without editing files. From the top:
   devices, add a watch (HDS app) or demo readings from **Add**, reorder with
   ↑/↓, remove. With HDS listed, the exact address to give the watch app is
   shown underneath.
+- **OBS overlay:** the full path to `overlay.html`, with **Copy path**, for
+  the Local file box of an OBS Browser Source (see "Add the overlay to OBS"
+  below).
 - **Recent log:** the latest line; click it to expand the last few.
 
 To open it:
@@ -339,7 +342,9 @@ for these scripts, copy `config.sh.example`/`config.ps1.example` to
 In OBS: **Sources → + → Browser Source**
 
 - Check **Local file**, point it at the full path to `overlay.html` in
-  wherever you cloned this repo
+  wherever you cloned this repo. The control app shows that path under
+  **OBS overlay**; **Copy path** puts it on the clipboard to paste into the
+  Local file box.
 - Width/height: **`600x180`** is a reasonable starting box, but any size
   works — the whole overlay scales to fit whatever box you set (see
   "Customizing the overlay" below), so a smaller box just renders smaller

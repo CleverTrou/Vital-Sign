@@ -285,6 +285,20 @@ class GuiTest(unittest.TestCase):
         self.app.toggle_log()
         self.assertTrue(self.app.log_open)
 
+    def test_copy_overlay_path(self):
+        self.assertEqual(self.app.overlay_path.get(), str(self.gui.OVERLAY))
+        self.assertTrue(self.gui.OVERLAY.is_file())  # the path shown is the real overlay
+        self.app.copy_overlay_path()
+        self.assertEqual(self.root.clipboard_get(), str(self.gui.OVERLAY))
+        self.assertEqual(self.app.copy_btn.cget("text"), "Copied")
+
+    def test_overlay_note_warns_about_a_port_the_overlay_will_not_use(self):
+        self.assertNotIn("port", self.app.overlay_note.cget("text"))
+        self.gui.CONFIG.write_text('SOURCES="hds"\nWS_PORT="8766"\n')
+        self.app.settings = self.gui.read_settings(self.gui.CONFIG)
+        self.app._refresh_sources()
+        self.assertIn("port 8766", self.app.overlay_note.cget("text"))
+
 
 if __name__ == "__main__":
     unittest.main()

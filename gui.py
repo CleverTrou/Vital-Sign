@@ -42,6 +42,10 @@ LOGFILE = ROOT / "bridge.log"
 # Device names from scans, keyed by source spec, so the list can say
 # "O2M 3994" instead of a 36-character CoreBluetooth UUID.
 NAMES_FILE = ROOT / ".gui-device-names.json"
+# What OBS's Browser Source opens (as a Local file). Shown with a Copy
+# button, because nothing else tells you where the app lives on disk.
+OVERLAY = ROOT / "overlay.html"
+OVERLAY_PORT = 8765  # overlay.html's WS_URL, which is not configurable
 
 # Hide the console window PowerShell/python would otherwise flash up.
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -335,7 +339,10 @@ class App:
         self.fonts = Fonts(root, brand_font)
 
         root.title("Vital Sign")
-        root.minsize(560, 470)
+        # The window's natural height with the one-line HDS hint showing, so
+        # shrinking it can't cut off the bottom rows. Re-measure after adding
+        # a row: root.winfo_reqheight() once the window is up.
+        root.minsize(560, 557)
         # macOS sends this when the app is opened again while it's running
         # (a second double-click, or its Dock icon), including when the
         # window is minimized or behind others.
@@ -371,6 +378,7 @@ class App:
         style.configure("Wordmark.TLabel", font=self.fonts.wordmark)
         style.configure("Heading.TLabel", font=self.fonts.heading)
         style.configure("Muted.TLabel", font=self.fonts.small, foreground="gray")
+        style.configure("Note.TLabel", font=self.fonts.small, foreground=TEXT_COLOR)
         style.configure("Log.TLabel", font=self.fonts.mono_log, foreground="gray")
 
         outer = ttk.Frame(self.root, padding=(24, 18, 24, 12))
@@ -432,6 +440,24 @@ class App:
         self.hint.pack(fill="x", pady=(8, 0))
         self.hint.bind("<Configure>", lambda _e: self._fit_hint())
 
+        # OBS overlay: the file a Browser Source opens, with a Copy button.
+        ttk.Separator(outer).pack(fill="x", pady=(12, 0))
+        overlay_row = ttk.Frame(outer)
+        overlay_row.pack(fill="x", pady=(8, 0))
+        # The heading sits in the row as the path field's visible name.
+        ttk.Label(overlay_row, text="OBS overlay", style="Heading.TLabel").pack(side="left", padx=(0, 8))
+        self._copied_after: str | None = None  # the timer that puts "Copy path" back
+        self.copy_btn = ttk.Button(overlay_row, text="Copy path", width=10, command=self.copy_overlay_path)
+        self.copy_btn.pack(side="right", padx=(6, 0))
+        # Read-only rather than a label, so the path can also be selected by hand.
+        self.overlay_path = tk.StringVar(master=self.root, value=str(OVERLAY))
+        path_entry = ttk.Entry(overlay_row, textvariable=self.overlay_path, state="readonly", font=self.fonts.mono)
+        path_entry.pack(side="left", fill="x", expand=True)
+        # Full-contrast text: unlike the muted hints, this is the setup instruction.
+        self.overlay_note = ttk.Label(outer, text=self.overlay_note_text(), style="Note.TLabel", wraplength=480)
+        self.overlay_note.pack(fill="x", pady=(4, 0))
+        self.overlay_note.bind("<Configure>", lambda e: self.overlay_note.configure(wraplength=max(e.width, 200)))
+
         # Recent log: one summary row, expandable to the last lines.
         ttk.Separator(outer).pack(fill="x", pady=(12, 0))
         log_row = ttk.Frame(outer, cursor="hand2")
@@ -454,6 +480,26 @@ class App:
             self.log.pack(fill="both", expand=True, pady=(6, 0))
         else:
             self.log.pack_forget()
+
+    def overlay_note_text(self) -> str:
+        note = (
+            "Paste it into an OBS Browser Source with Local file checked. OBS on another computer"
+            " needs its own copy of overlay.html, with the assets folder beside it."
+        )
+        if self.settings.ws_port != OVERLAY_PORT:
+            note += (
+                f" The bridge uses port {self.settings.ws_port}, but overlay.html connects to"
+                f" {OVERLAY_PORT}: change WS_URL in overlay.html to match."
+            )
+        return note
+
+    def copy_overlay_path(self) -> None:
+        self.root.clipboard_clear()
+        self.root.clipboard_append(str(OVERLAY))
+        self.copy_btn.configure(text="Copied")
+        if self._copied_after:
+            self.root.after_cancel(self._copied_after)
+        self._copied_after = self.root.after(1500, lambda: self.copy_btn.configure(text="Copy path"))
 
     # -- sources --------------------------------------------------------
 
@@ -497,6 +543,7 @@ class App:
             self.hint.insert("end", "Changes apply the next time the bridge starts. Use Restart to apply them now.")
         self.hint.configure(state="disabled")
         self.root.after_idle(self._fit_hint)
+        self.overlay_note.configure(text=self.overlay_note_text())  # the port may have changed
 
     def _fit_hint(self) -> None:
         """Size the hint to its wrapped lines (Text has no auto-height).
