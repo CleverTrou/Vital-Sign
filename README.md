@@ -132,7 +132,7 @@ connections for Python if the firewall asks.
 
 ## Control app
 
-![The Vital Sign control window: status and Start/Stop at the top, the overlay's panel with the connection status beside it, the source list, and a collapsed log](docs/control-window.png)
+![The Vital Sign control window: status and Start/Stop at the top, the overlay's panel with the connection status beside it, the source list, the overlay's path with a Copy path button, and a collapsed log](docs/control-window.png)
 
 A small window for starting and stopping the bridge, watching the live
 numbers, and choosing sources without editing files. From the top:
@@ -183,6 +183,11 @@ scan or the bridge runs from the app, for the same reason
 Accessibility caveat: the window is built with Tk, whose current version
 doesn't expose its controls to VoiceOver or other assistive tech. Everything
 it does is also available from the command line and the config files.
+
+To retake the screenshot above after changing the window, run
+`.venv/bin/python tools/screenshot_control_window.py` on a Mac in Dark Mode.
+It opens the window with demo readings and placeholder values in place of
+your IP address and folder, starts nothing, and leaves your config alone.
 
 ## Brand
 
