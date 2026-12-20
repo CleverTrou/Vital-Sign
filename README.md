@@ -221,6 +221,13 @@ mark. Green, yellow and red mean SpO2 severity and nothing else, so the
 brand never reads as a warning. The overlay itself stays unbranded: no
 logo or wordmark over a streamer's content.
 
+**Social preview.** `docs/social-preview.png` is the 1280×640 picture
+GitHub shows when the repo is linked. Its layout is `tools/social-preview.html`,
+and it includes the control window screenshot, so retake that first if the
+window changed. Then run `python3 tools/make_social_preview.py` (needs Chrome
+or Chromium) and upload the result in the repo's **Settings → General →
+Social preview**. GitHub doesn't read it from the repo.
+
 ## How it works
 
 - [`bridge.py`](bridge.py) runs every configured source at once and merges
