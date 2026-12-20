@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<!-- GitHub social preview, 1280x640. Render it to docs/social-preview.png with
+     tools/make_social_preview.py; edit this page, not the PNG. The window
+     picture is docs/control-window.png, so retake that first if the window
+     changed (tools/screenshot_control_window.py). -->
+<title>Vital Sign social preview</title>
+<style>
+@font-face{font-family:Atkinson;font-weight:400;src:url(../assets/fonts/AtkinsonHyperlegible-Regular.ttf)}
+@font-face{font-family:Atkinson;font-weight:700;src:url(../assets/fonts/AtkinsonHyperlegible-Bold.ttf)}
+html,body{margin:0;width:1280px;height:640px;overflow:hidden}
+body{font-family:Atkinson,sans-serif;color:#f4f4f7;position:relative;
+  background:
+    radial-gradient(520px 420px at 78% 32%, rgba(120,40,80,.45), transparent 70%),
+    radial-gradient(640px 520px at 18% 82%, rgba(40,55,120,.55), transparent 70%),
+    linear-gradient(120deg,#151a33 0%,#191a2e 45%,#1c1424 75%,#0c0b12 100%)}
+.left{position:absolute;left:72px;top:0;bottom:0;width:540px;display:flex;flex-direction:column;justify-content:center}
+.brand{display:flex;align-items:center;gap:22px}
+.brand img{width:96px;height:96px}
+h1{margin:0;font-size:80px;font-weight:700;letter-spacing:-1px;line-height:1}
+.sub{margin-top:26px;font-size:30px;white-space:nowrap;color:#b9bbd6;line-height:1.3}
+.srcs{margin-top:30px;font-size:24px;color:#8f92b0;line-height:1.5}
+.srcs b{color:#d7d8ea;font-weight:700}
+.win{position:absolute;right:56px;top:36px;height:568px;
+  filter:drop-shadow(0 18px 40px rgba(0,0,0,.6)) drop-shadow(0 0 1px rgba(255,255,255,.25))}
+</style></head><body>
+<div class="left">
+  <div class="brand"><img src="../assets/icon/vitalsign-512.png" alt="Vital Sign icon"><h1>Vital Sign</h1></div>
+  <div class="sub">Live heart rate &amp; SpO<sub style="font-size:.6em">2</sub> overlay for OBS</div>
+  <div class="srcs">From an <b>Apple&nbsp;Watch</b>, <b>pulse&nbsp;oximeters</b> or <b>heart&nbsp;rate&nbsp;straps</b>, with automatic fallback</div>
+</div>
+<img class="win" src="../docs/control-window.png" alt="The Vital Sign control window">
+</body></html>
