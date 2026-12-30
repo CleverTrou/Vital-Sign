@@ -29,7 +29,7 @@ from tkinter import messagebox, ttk
 
 import websockets
 
-from vitalsign import brand
+from vitalsign import brand, display, zones
 from vitalsign.config_file import DEFAULT_WS_PORT, config_path, read_settings, write_sources
 from vitalsign.protocols import HDS_DEFAULT_PORT
 from vitalsign.sources import parse_source
@@ -45,6 +45,9 @@ NAMES_FILE = ROOT / ".gui-device-names.json"
 # What OBS's Browser Source opens (as a Local file). Shown with a Copy
 # button, because nothing else tells you where the app lives on disk.
 OVERLAY = ROOT / "overlay.html"
+# The overlay's style and what it shows. The bridge passes changes on to the
+# open overlays by itself, so nothing here needs a restart.
+DISPLAY_FILE = ROOT / display.FILENAME
 OVERLAY_PORT = 8765  # overlay.html's WS_URL, which is not configurable
 
 # Hide the console window PowerShell/python would otherwise flash up.
@@ -63,6 +66,8 @@ SPO2_HIDE_S = 30  # overlay.html's SPO2_HIDE_MS
 STALE_S = 8  # overlay.html's STALE_MS
 EMPTY_SOURCES = "(none: the bridge scans for one supported Bluetooth device)"
 SOURCE_COLUMN_PX = 200
+THUMBNAIL = (104, 62)  # tools/make_style_images.py's THUMB_W, THUMB_H
+MAX_HR_SAVE_MS = 600  # after the last keystroke, so typing 185 doesn't save 18 on the way
 # The platform's own text color (follows light/dark mode on macOS).
 TEXT_COLOR = {"darwin": "systemTextColor", "win32": "SystemWindowText"}.get(sys.platform, "black")
 STATUS_COLOR = {"darwin": "systemLabelColor", "win32": "SystemWindowText"}.get(sys.platform, "black")
@@ -150,13 +155,33 @@ class Fonts:
         self.mono_log = tkfont.Font(root, family=brand.MONO_FAMILY, size=-10)
 
 
+def thumbnail(root: tk.Misc, style: str) -> tk.PhotoImage | str:
+    """An overlay style's picture, for a label's ``image`` option.
+
+    On macOS it comes from the 3x file through Tk's native images, which
+    stay sharp on Retina displays; tk.PhotoImage only has whole points.
+    """
+    if sys.platform == "darwin":
+        try:
+            w, h = THUMBNAIL
+            path = str(brand.STYLE_DIR / f"{style}@3x.png")
+            return root.tk.call(
+                "image", "create", "nsimage", f"style-{style}", "-source", path, "-as", "file", "-width", w, "-height", h
+            )
+        except tk.TclError:
+            pass  # older Tk without nsimage
+    return tk.PhotoImage(master=root, file=str(brand.STYLE_DIR / f"{style}.png"))
+
+
 class Readout(tk.Canvas):
-    """The overlay's panel, as OBS shows it, plus status lines beside it.
+    """The live readings, laid out like the overlay's Classic style whatever
+    style OBS shows, plus status lines beside the panel.
 
     The panel is sized to its numbers like overlay.html's (whose
     proportions are scaled here from its 56 px values to 44 px): heart and
-    BPM, a divider, SpO2, and the trend underneath, exactly as wide as that
-    row. The connection status sits outside the panel, on the window.
+    BPM, a divider and SpO2, with the zone and the trend underneath, exactly
+    as wide as that row. It follows the same switches as the overlay. The
+    connection status sits outside the panel, on the window.
     """
 
     SCALE = 44 / 56  # overlay.html's .value is 56 px
@@ -167,6 +192,9 @@ class Readout(tk.Canvas):
     TREND_H = round(44 * SCALE)
     RADIUS = round(20 * SCALE)
     ROW_H = 44  # .value has line-height: 1
+    ZONE_H = 17
+    ZONE_GAP = round(12 * SCALE)  # between the zone's name and its segments
+    NO_NUMBERS_W = round(240 * SCALE)  # the panel's content when neither number shows
     HEART = 30
     STATUS_GAP = 16
 
@@ -174,14 +202,23 @@ class Readout(tk.Canvas):
         self.fonts = fonts
         # Pre-rendered: polygons come out stair-stepped on Retina in Tk.
         self.heart_images = {
-            stale: tk.PhotoImage(master=parent, file=str(brand.UI_DIR / name))
-            for stale, name in ((False, "heart.png"), (True, "heart-stale.png"))
+            (zone, stale): tk.PhotoImage(
+                master=parent,
+                file=str(brand.UI_DIR / f"heart{'' if zone is None else f'-zone-{zone}'}{'-stale' if stale else ''}.png"),
+            )
+            for zone in (None, *range(len(zones.NAMES)))
+            for stale in (False, True)
         }
-        height = self.PAD_Y + self.ROW_H + self.GAP + self.TREND_H + self.PAD_Y
+        # Room for every part, whichever are switched on: if the canvas
+        # changed height with them, their checkboxes would move away from
+        # under the pointer.
+        height = 2 * self.PAD_Y + self.ROW_H + self.ZONE_H + self.TREND_H + 2 * self.GAP
         # 552 wide sets the window's natural width (600 with its padding).
         super().__init__(parent, width=552, height=height, highlightthickness=0, bd=0, bg=bg)
         self.hr: int | None = None
         self.spo2: int | None = None
+        self.zone: int | None = None
+        self.show = dict(display.DEFAULT_SHOW)
         self.state_line = "Bridge not running"
         self.source_line = ""
         self.stale = True
@@ -203,7 +240,12 @@ class Readout(tk.Canvas):
             + self.GAP
             + fonts.unit.measure("SpO₂")
         )
+        self.zone_label_w = max(fonts.heading.measure(self.zone_text(z)) for z in range(len(zones.NAMES)))
         self.bind("<Configure>", lambda _e: self.redraw())
+
+    @staticmethod
+    def zone_text(zone: int | None) -> str:
+        return "--" if zone is None else zones.NAMES[0] if zone == 0 else f"Z{zone} {zones.NAMES[zone]}"
 
     def color(self, c: str) -> str:
         return brand.blend(c, brand.PANEL, brand.STALE_OPACITY) if self.stale else c
@@ -223,7 +265,18 @@ class Readout(tk.Canvas):
         w = max(self.winfo_width(), 1)
         h = int(self.cget("height"))
         f = self.fonts
-        top = self.PAD_Y
+        show = self.show
+        # Like overlay.html's updateSpo2Visibility(): without readings the
+        # SpO2 section goes, unless it's all there is.
+        show_spo2 = show["spo2"] and (self.show_spo2 or not (show["hr"] or show["zone"] or show["trend"]))
+        numbers = show["hr"] or show_spo2
+        zone = self.zone if show["zone"] else None
+        hr_color = brand.PULSE if zone is None else brand.ZONES[zone]
+
+        parts = [height for on, height in ((numbers, self.ROW_H), (show["zone"], self.ZONE_H), (show["trend"], self.TREND_H)) if on]
+        panel_h = 2 * self.PAD_Y + sum(parts) + self.GAP * (len(parts) - 1)
+        panel_top = (h - panel_h) / 2
+        top = panel_top + self.PAD_Y
         # Baseline of a line-height: 1 box, as in the overlay's CSS.
         ascent, descent = f.value.metrics("ascent"), f.value.metrics("descent")
         baseline = top + (self.ROW_H - (ascent + descent)) / 2 + ascent
@@ -233,20 +286,23 @@ class Readout(tk.Canvas):
         # fixed-width slot (see __init__) with its content centered in it, so
         # the panel and the divider never move as the digits change.
         items: list = []
-        hr_text = str(self.hr) if self.hr else "--"
-        hr_w = self.HEART + self.GAP + f.value.measure(hr_text) + self.GAP + f.unit.measure("bpm")
-        x = self.PAD_X + (self.hr_group - hr_w) / 2
-        items.append(("heart", x))
-        x += self.HEART + self.GAP
-        items.append(("text", x, hr_text, f.value, brand.INK))
-        x += f.value.measure(hr_text) + self.GAP
-        items.append(("text", x, "bpm", f.unit, brand.INK_MUTED))
-
-        row_right = self.PAD_X + self.hr_group
-        if self.show_spo2:
-            divider_x = row_right + self.METRIC_GAP
-            items.append(("divider", divider_x))
-            spo2_left = divider_x + 1 + self.METRIC_GAP
+        row_right = self.PAD_X if numbers else self.PAD_X + self.NO_NUMBERS_W
+        if show["hr"]:
+            hr_text = str(self.hr) if self.hr else "--"
+            hr_w = self.HEART + self.GAP + f.value.measure(hr_text) + self.GAP + f.unit.measure("bpm")
+            x = self.PAD_X + (self.hr_group - hr_w) / 2
+            items.append(("heart", x))
+            x += self.HEART + self.GAP
+            items.append(("text", x, hr_text, f.value, brand.INK))
+            x += f.value.measure(hr_text) + self.GAP
+            items.append(("text", x, "bpm", f.unit, brand.INK_MUTED))
+            row_right += self.hr_group
+        if show_spo2:
+            spo2_left = row_right
+            if show["hr"]:
+                divider_x = row_right + self.METRIC_GAP
+                items.append(("divider", divider_x))
+                spo2_left = divider_x + 1 + self.METRIC_GAP
 
             marker, spo2_color, spo2_text = "", brand.INK, "--"
             if self.spo2:
@@ -264,12 +320,12 @@ class Readout(tk.Canvas):
             row_right = spo2_left + self.spo2_group
         self.panel_width = row_right + self.PAD_X
 
-        smooth_shape(self, brand.rounded_rect_points(0.5, 0.5, self.panel_width - 0.5, h - 0.5, self.RADIUS), brand.PANEL)
+        smooth_shape(self, brand.rounded_rect_points(0.5, panel_top + 0.5, self.panel_width - 0.5, panel_top + panel_h - 0.5, self.RADIUS), brand.PANEL)
         for item in items:
             kind = item[0]
             if kind == "heart":
                 # The overlay aligns the icon's box to the numbers' baseline.
-                self.create_image(item[1], baseline + 3, image=self.heart_images[self.stale], anchor="sw")
+                self.create_image(item[1], baseline + 3, image=self.heart_images[zone, self.stale], anchor="sw")
             elif kind == "text":
                 _kind, ix, text, font, color = item
                 self._text(ix, baseline, text, font, color)
@@ -279,8 +335,13 @@ class Readout(tk.Canvas):
                 _kind, ix, marker, color = item
                 self.create_text(ix, baseline - ascent + 4, text=marker, font=f.marker, fill=self.color(color), anchor="nw")
 
-        self.trend_box = (self.PAD_X, top + self.ROW_H + self.GAP, row_right - self.PAD_X, self.TREND_H)
-        self._draw_trend(*self.trend_box)
+        y = top + (self.ROW_H + self.GAP if numbers else 0)
+        if show["zone"]:
+            self._draw_zone(self.PAD_X, y, row_right - self.PAD_X, zone, hr_color)
+            y += self.ZONE_H + self.GAP
+        if show["trend"]:
+            self.trend_box = (self.PAD_X, y, row_right - self.PAD_X, self.TREND_H)
+            self._draw_trend(*self.trend_box, hr_color)
 
         # Status beside the panel, cut to the room that's left.
         line_h = f.small.metrics("linespace")
@@ -295,7 +356,20 @@ class Readout(tk.Canvas):
         self.create_text(x, baseline - font.metrics("ascent"), text=text, font=font, fill=self.color(color), anchor="nw")
         return x + font.measure(text)
 
-    def _draw_trend(self, x0: float, y0: float, w: float, h: float) -> None:
+    def _draw_zone(self, x0: float, y0: float, w: float, zone: int | None, color: str) -> None:
+        """The zone's name, and a filled segment for each zone reached."""
+        mid = y0 + self.ZONE_H / 2
+        self.create_text(x0, mid, text=self.zone_text(zone), font=self.fonts.heading, fill=self.color(brand.INK), anchor="w")
+        count, gap, thick = len(zones.NAMES) - 1, 3, 6
+        left = x0 + self.zone_label_w + self.ZONE_GAP
+        width = (x0 + w - left - gap * (count - 1)) / count
+        for i in range(count):
+            x = left + i * (width + gap)
+            fill = self.color(color) if zone is not None and i < zone else self.color(brand.TRACK)
+            # A line with round ends, because Tk antialiases those (see smooth_shape).
+            self.create_line(x + thick / 2, mid, x + width - thick / 2, mid, width=thick, capstyle="round", fill=fill)
+
+    def _draw_trend(self, x0: float, y0: float, w: float, h: float, color: str) -> None:
         """overlay.html's drawTrend(): last 5 minutes, scaled to its own min/max."""
         now = time.monotonic()
         self.prune(now)
@@ -316,10 +390,10 @@ class Readout(tk.Canvas):
                 y0 + pad + (1 - (hr - lo) / span) * (h - 2 * pad),
             ]
         area = [pts[0], y0 + h, *pts, pts[-2], y0 + h]
-        self.create_polygon(area, fill=self.color(brand.TREND_AREA), outline="")
-        self.create_line(pts, fill=self.color(brand.PULSE), width=2, capstyle="round", joinstyle="round")
+        self.create_polygon(area, fill=self.color(brand.blend(color, brand.PANEL, 0.12)), outline="")
+        self.create_line(pts, fill=self.color(color), width=2, capstyle="round", joinstyle="round")
         dx, dy, r = pts[-2], pts[-1], 3.5
-        self.create_oval(dx - r, dy - r, dx + r, dy + r, fill=self.color(brand.PULSE), outline=brand.PANEL, width=2)
+        self.create_oval(dx - r, dy - r, dx + r, dy + r, fill=self.color(color), outline=brand.PANEL, width=2)
 
 
 class App:
@@ -328,6 +402,7 @@ class App:
         self.events: queue.Queue = queue.Queue()
         self.settings = read_settings(CONFIG)
         self.names: dict[str, str] = self._load_names()
+        self.display = display.Display()
         self.bridge_up = False
         self.busy = False
         self.last_reading = 0.0
@@ -342,7 +417,7 @@ class App:
         # The window's natural height with the one-line HDS hint showing, so
         # shrinking it can't cut off the bottom rows. Re-measure after adding
         # a row: root.winfo_reqheight() once the window is up.
-        root.minsize(560, 557)
+        root.minsize(600, 732)
         # macOS sends this when the app is opened again while it's running
         # (a second double-click, or its Dock icon), including when the
         # window is minimized or behind others.
@@ -350,6 +425,7 @@ class App:
         self._set_window_icon()
         self._build()
         self._refresh_sources()
+        self._load_display()
         self.feed = LiveFeed(self.settings.ws_port, self.events)
         self.feed.start()
         self._poll()
@@ -398,17 +474,19 @@ class App:
         self.restart_btn.pack(side="right", padx=(0, 6))
 
         self.readout = Readout(outer, self.fonts, bg=window_bg)
-        self.readout.pack(fill="x", pady=(16, 0))
+        # Less space around it than between the other sections: with the zone
+        # off (the default), the canvas has some of its own.
+        self.readout.pack(fill="x", pady=(6, 0))
 
         # Sources: heading, table, buttons, hint.
         heading = ttk.Frame(outer)
-        heading.pack(fill="x", pady=(16, 6))
+        heading.pack(fill="x", pady=(6, 6))
         ttk.Label(heading, text="Sources", style="Heading.TLabel").pack(side="left")
         ttk.Label(heading, text="Top is preferred; the rest are fallbacks", style="Muted.TLabel").pack(
             side="left", padx=(8, 0)
         )
 
-        self.table = ttk.Treeview(outer, columns=("n", "device", "source"), show="headings", selectmode="browse", height=5)
+        self.table = ttk.Treeview(outer, columns=("n", "device", "source"), show="headings", selectmode="browse", height=4)
         for col, title, width, stretch in (
             ("n", "#", 28, False),
             ("device", "Device", 240, True),
@@ -439,6 +517,9 @@ class App:
         self.hint.tag_configure("mono", font=self.fonts.mono, foreground=TEXT_COLOR)
         self.hint.pack(fill="x", pady=(8, 0))
         self.hint.bind("<Configure>", lambda _e: self._fit_hint())
+
+        ttk.Separator(outer).pack(fill="x", pady=(12, 0))
+        self._build_display(outer, window_bg)
 
         # OBS overlay: the file a Browser Source opens, with a Copy button.
         ttk.Separator(outer).pack(fill="x", pady=(12, 0))
@@ -473,6 +554,60 @@ class App:
         self.log.configure(state="disabled")
         self.log_open = False
 
+    def _build_display(self, outer: ttk.Frame, window_bg: str) -> None:
+        """Overlay style: a picture and radio button each, then what to show."""
+        heading = ttk.Frame(outer)
+        heading.pack(fill="x", pady=(8, 6))
+        ttk.Label(heading, text="Overlay style", style="Heading.TLabel").pack(side="left")
+        self.display_note = ttk.Label(heading, style="Muted.TLabel")
+        self.display_note.pack(side="left", padx=(8, 0))
+
+        self.style_var = tk.StringVar(master=self.root)
+        self.window_bg = window_bg
+        self.thumbnails, self.thumbnail_frames = {}, {}
+        row = ttk.Frame(outer)
+        row.pack(fill="x")
+        for i, (style, label) in enumerate(display.STYLES.items()):
+            row.columnconfigure(i, weight=1, uniform="styles")
+            self.thumbnails[style] = thumbnail(self.root, style)
+            # The colored edge marks the current style; so does its radio
+            # button, so it doesn't rest on the color.
+            frame = self.thumbnail_frames[style] = tk.Frame(row, background=window_bg)
+            frame.grid(row=0, column=i)
+            picture = tk.Label(frame, image=self.thumbnails[style], borderwidth=0, padx=0, pady=0, cursor="hand2")
+            picture.pack(padx=2, pady=2)
+            picture.bind("<Button-1>", lambda _e, s=style: self.set_style(s))
+            ttk.Radiobutton(
+                row, text=label, value=style, variable=self.style_var, command=lambda s=style: self.set_style(s)
+            ).grid(row=1, column=i, pady=(2, 0))
+
+        row = ttk.Frame(outer)
+        row.pack(fill="x", pady=(8, 0))
+        ttk.Label(row, text="Show", style="Heading.TLabel").pack(side="left", padx=(0, 8))
+        self.show_vars: dict[str, tk.BooleanVar] = {}
+        self.show_boxes: dict[str, ttk.Checkbutton] = {}
+        for part, label in display.PARTS.items():
+            self.show_vars[part] = tk.BooleanVar(master=self.root)
+            box = self.show_boxes[part] = ttk.Checkbutton(
+                row, text=label, variable=self.show_vars[part], command=lambda p=part: self.set_part(p, self.show_vars[p].get())
+            )
+            box.pack(side="left", padx=(0, 10))
+        self.max_hr_var = tk.StringVar(master=self.root)
+        self._max_hr_after: str | None = None
+        self.max_hr_box = ttk.Spinbox(
+            row, from_=zones.MIN_MAX_HR, to=zones.MAX_MAX_HR, width=5, textvariable=self.max_hr_var,
+            command=self._max_hr_edited,
+        )
+        self.max_hr_box.pack(side="right")
+        ttk.Label(row, text="Max heart rate").pack(side="right", padx=(0, 6))
+        self.max_hr_box.bind("<KeyRelease>", lambda _e: self._max_hr_edited())
+        for event in ("<Return>", "<FocusOut>"):
+            self.max_hr_box.bind(event, lambda _e: self._save_max_hr(done=True))
+        ttk.Label(
+            outer, style="Muted.TLabel",
+            text="Zones are shares of your max heart rate. 220 minus your age is a common estimate.",
+        ).pack(fill="x", pady=(4, 0))
+
     def toggle_log(self) -> None:
         self.log_open = not self.log_open
         self.log_arrow.configure(text="▼" if self.log_open else "▶")
@@ -500,6 +635,76 @@ class App:
         if self._copied_after:
             self.root.after_cancel(self._copied_after)
         self._copied_after = self.root.after(1500, lambda: self.copy_btn.configure(text="Copy path"))
+
+    # -- overlay style ----------------------------------------------------
+
+    def _load_display(self) -> None:
+        """Read overlay.json: at startup, and when it's changed elsewhere."""
+        self._display_stamp = display.stamp(DISPLAY_FILE)
+        try:
+            self.display = display.load(DISPLAY_FILE)
+            self.display_note.configure(text="Changes show in OBS right away", foreground="gray")
+        except (OSError, ValueError) as e:
+            # The bridge does the same: keep what was last good.
+            note = fit_text(f"Can't use {DISPLAY_FILE.name}: {e}", self.fonts.small, 440)
+            self.display_note.configure(text=note, foreground=brand.LOG_ERROR)
+        self._show_display()
+
+    def _show_display(self) -> None:
+        d = self.display
+        self.style_var.set(d.style)
+        for style, frame in self.thumbnail_frames.items():
+            frame.configure(background=brand.PULSE if style == d.style else self.window_bg)
+        for part, box in self.show_boxes.items():
+            self.show_vars[part].set(d.show[part])
+            # The last part left can't be switched off.
+            box.state(["disabled" if d.show[part] and sum(d.show.values()) == 1 else "!disabled"])
+        if self._max_hr_after is None:  # not while it's being typed in
+            self.max_hr_var.set(str(d.max_hr))
+        self.readout.show = dict(d.show)
+        self.readout.redraw()
+
+    def _change_display(self, change) -> None:
+        """Apply ``change`` to what's in the file now, not to what this window
+        last read, so an edit made elsewhere isn't undone."""
+        try:
+            current = display.load(DISPLAY_FILE)
+        except (OSError, ValueError):
+            current = self.display  # replaces a file that can't be used
+        change(current)
+        try:
+            display.save(DISPLAY_FILE, current)
+        except (OSError, ValueError) as e:
+            messagebox.showerror("Vital Sign", f"Couldn't save {DISPLAY_FILE.name}:\n{e}")
+        self._load_display()
+
+    def set_style(self, style: str) -> None:
+        self._change_display(lambda d: setattr(d, "style", style))
+
+    def set_part(self, part: str, on: bool) -> None:
+        self._change_display(lambda d: d.show.update({part: on}))
+
+    def _max_hr_edited(self) -> None:
+        if self._max_hr_after:
+            self.root.after_cancel(self._max_hr_after)
+        self._max_hr_after = self.root.after(MAX_HR_SAVE_MS, self._save_max_hr)
+
+    def _save_max_hr(self, done: bool = False) -> None:
+        """Save the maximum heart rate if it's a usable one.
+
+        ``done`` says that typing is over, so anything else goes back to the
+        saved value instead of being left for the rest of its digits.
+        """
+        if self._max_hr_after:
+            self.root.after_cancel(self._max_hr_after)
+            self._max_hr_after = None
+        text = self.max_hr_var.get().strip()
+        value = int(text) if text.isascii() and text.isdigit() else 0
+        if zones.MIN_MAX_HR <= value <= zones.MAX_MAX_HR:
+            if value != self.display.max_hr:
+                self._change_display(lambda d: setattr(d, "max_hr", value))
+        elif done:
+            self.max_hr_var.set(str(self.display.max_hr))
 
     # -- sources --------------------------------------------------------
 
@@ -710,6 +915,8 @@ class App:
                     value()
         except queue.Empty:
             pass
+        if display.stamp(DISPLAY_FILE) != self._display_stamp:
+            self._load_display()
         self._update_status()
         self._age_readout()
         self._tail_log()
@@ -752,7 +959,7 @@ class App:
     def _show_reading(self, msg: dict | None) -> None:
         r = self.readout
         if not msg:
-            r.hr = r.spo2 = None
+            r.hr = r.spo2 = r.zone = None
             r.state_line = "Bridge not running" if not self.bridge_up else self.last_state
             r.source_line = ""
         elif not msg.get("worn"):
@@ -760,12 +967,12 @@ class App:
             # same way and shows "--" on an undimmed panel.
             self.last_reading = time.monotonic()
             r.stale = False
-            r.hr = r.spo2 = None
+            r.hr = r.spo2 = r.zone = None
             r.state_line = "Not worn"
             r.source_line = f"from {msg.get('source')}" if msg.get("source") else ""
         else:
             self.last_reading = time.monotonic()
-            r.hr, r.spo2 = msg.get("hr"), msg.get("spo2")
+            r.hr, r.spo2, r.zone = msg.get("hr"), msg.get("spo2"), msg.get("zone")
             if r.hr:
                 r.record(r.hr)
             if r.spo2:

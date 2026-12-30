@@ -1,6 +1,6 @@
 import unittest
 
-from vitalsign import brand
+from vitalsign import brand, display
 
 
 class BrandTest(unittest.TestCase):
@@ -16,7 +16,7 @@ class BrandTest(unittest.TestCase):
         for token, (color, opacity) in {
             brand.INK_MUTED: (brand.INK, 0.70),
             brand.DIVIDER: ("#ffffff", 0.20),
-            brand.TREND_AREA: (brand.PULSE, 0.12),
+            brand.TRACK: ("#ffffff", 0.18),
         }.items():
             exact = brand.blend(color, brand.PANEL, opacity)
             diff = max(abs(int(token[i : i + 2], 16) - int(exact[i : i + 2], 16)) for i in (1, 3, 5))
@@ -27,8 +27,12 @@ class BrandTest(unittest.TestCase):
             self.assertTrue((brand.FONT_DIR / f).exists(), f)
         self.assertTrue(brand.ICON_PNG.exists())
         self.assertTrue(brand.ICON_ICO.exists())
-        for name in ("header-icon.png", "heart.png", "heart-stale.png"):
-            self.assertTrue((brand.UI_DIR / name).exists(), name)
+        hearts = ["heart", *(f"heart-zone-{zone}" for zone in range(len(brand.ZONES)))]
+        for name in ("header-icon", *hearts, *(f"{heart}-stale" for heart in hearts)):
+            self.assertTrue((brand.UI_DIR / f"{name}.png").exists(), name)
+        for style in display.STYLES:
+            for suffix in ("", "@3x"):
+                self.assertTrue((brand.STYLE_DIR / f"{style}{suffix}.png").exists(), style + suffix)
 
 
 if __name__ == "__main__":

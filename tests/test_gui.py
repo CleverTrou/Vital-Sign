@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 import gui
+from vitalsign import brand, display
 
 try:
     import tkinter as tk
@@ -34,6 +35,7 @@ class GuiTest(unittest.TestCase):
             mock.patch.object(gui, "NAMES_FILE", root / "names.json"),
             mock.patch.object(gui, "PIDFILE", root / ".bridge.pid"),
             mock.patch.object(gui, "LOGFILE", root / "bridge.log"),
+            mock.patch.object(gui, "DISPLAY_FILE", root / "overlay.json"),
             mock.patch.object(gui.LiveFeed, "start", lambda self: None),
         ]
         for p in self.patches:
@@ -274,6 +276,96 @@ class GuiTest(unittest.TestCase):
         x0, _y0, width, _h = r.trend_box
         self.assertLess(r.panel_width, 552 - 100)  # leaves room beside it for the status
         self.assertAlmostEqual(x0 + width + r.PAD_X, r.panel_width)  # trend as wide as the row
+
+    def test_style_is_saved_for_the_bridge_to_pass_on(self):
+        self.assertFalse(self.gui.DISPLAY_FILE.exists())  # opening the window saves nothing
+        self.app.set_style("rings")
+        self.assertEqual(display.load(self.gui.DISPLAY_FILE).style, "rings")
+        self.assertEqual(self.app.style_var.get(), "rings")
+        marked = [s for s, f in self.app.thumbnail_frames.items() if str(f.cget("background")) == brand.PULSE]
+        self.assertEqual(marked, ["rings"])
+
+    def test_switches_apply_to_the_file_and_the_readout(self):
+        r = self.app.readout
+        r.winfo_width = lambda: 552
+        r.redraw()
+        both = r.panel_width
+        self.app.show_boxes["spo2"].invoke()
+        self.app.show_boxes["zone"].invoke()
+        self.assertEqual(display.load(self.gui.DISPLAY_FILE).show, {"hr": True, "spo2": False, "zone": True, "trend": True})
+        self.assertLess(r.panel_width, both)
+        self.app.bridge_up = True
+        self.app._show_reading({"type": "reading", "hr": 140, "spo2": 98, "zone": 3, "worn": True})
+        texts = [r.itemcget(i, "text") for i in r.find_all() if r.type(i) == "text"]
+        self.assertIn("Z3 Moderate", texts)
+        self.assertNotIn("98%", texts)
+        fills = [r.itemcget(i, "fill") for i in r.find_all() if r.type(i) == "line"]
+        self.assertEqual((fills.count(brand.ZONES[3]), fills.count(brand.TRACK)), (3, 2))
+        self.app._show_reading({"type": "reading", "worn": False})
+        self.assertIsNone(r.zone)
+
+    def test_the_last_part_cannot_be_switched_off(self):
+        for part in ("spo2", "trend"):
+            self.app.show_boxes[part].invoke()
+        self.assertIn("disabled", self.app.show_boxes["hr"].state())
+        self.app.show_boxes["hr"].invoke()  # does nothing
+        self.assertTrue(display.load(self.gui.DISPLAY_FILE).show["hr"])
+        self.app.show_boxes["zone"].invoke()
+        self.assertNotIn("disabled", self.app.show_boxes["hr"].state())
+
+    def test_readout_draws_every_combination_inside_the_canvas(self):
+        r = self.app.readout
+        r.winfo_width = lambda: 552
+        r.hr, r.spo2, r.zone, r.history = 188, 88, 5, [(self.gui.time.monotonic() - 9, 70), (self.gui.time.monotonic(), 80)]
+        for bits in range(1, 16):
+            r.show = {part: bool(bits >> i & 1) for i, part in enumerate(display.PARTS)}
+            for r.show_spo2 in (True, False):
+                r.redraw()
+                _x0, y0, x1, y1 = r.bbox("all")
+                self.assertTrue(y0 >= -2 and y1 <= int(r.cget("height")) + 2 and x1 <= 554, (r.show, r.show_spo2, r.bbox("all")))
+
+    def test_max_heart_rate_is_saved_once_it_is_a_usable_number(self):
+        def saved():
+            return display.load(self.gui.DISPLAY_FILE).max_hr
+
+        for text in ("1", "18", "abc", "999"):
+            self.app.max_hr_var.set(text)
+            self.app._save_max_hr()  # the typing pause
+            self.assertEqual((saved(), self.app.max_hr_var.get()), (190, text))
+        self.app._save_max_hr(done=True)  # leaving the field puts the saved one back
+        self.assertEqual(self.app.max_hr_var.get(), "190")
+        self.app.max_hr_var.set("185")
+        self.app._save_max_hr()
+        self.assertEqual(saved(), 185)
+
+    def test_an_overlay_file_changed_elsewhere_shows_up_and_is_kept(self):
+        self.app.set_style("bar")
+        display.save(self.gui.DISPLAY_FILE, display.Display("monitor", max_hr=170))
+        self.app.show_boxes["zone"].invoke()  # before the window has noticed
+        d = display.load(self.gui.DISPLAY_FILE)
+        self.assertEqual((d.style, d.max_hr, d.show["zone"]), ("monitor", 170, True))
+        display.save(self.gui.DISPLAY_FILE, display.Display("minimal"))
+        self.app._poll()
+        self.assertEqual(self.app.style_var.get(), "minimal")
+
+    def test_an_unusable_overlay_file_is_reported_and_the_last_look_kept(self):
+        self.app.set_style("bar")
+        self.gui.DISPLAY_FILE.write_text('{"style": "fancy"}')
+        self.app._poll()
+        self.assertIn("fancy", self.app.display_note.cget("text"))
+        self.assertEqual(self.app.style_var.get(), "bar")
+        self.app.set_style("rings")  # choosing something replaces it
+        self.assertEqual(display.load(self.gui.DISPLAY_FILE).style, "rings")
+        self.assertNotIn("fancy", self.app.display_note.cget("text"))
+
+    def test_failed_overlay_save_shows_what_is_really_saved(self):
+        self.app.set_style("bar")
+        with mock.patch.object(self.gui.display, "save", side_effect=OSError("disk full")), mock.patch.object(
+            self.gui.messagebox, "showerror"
+        ) as showerror:
+            self.app.set_style("rings")
+        showerror.assert_called_once()
+        self.assertEqual(self.app.style_var.get(), "bar")
 
     def test_log_summary_line(self):
         line, color = self.gui.short_log_line("2026-10-11 21:20:58,376 INFO Overlay connected (1 total)")

@@ -18,15 +18,20 @@ import json
 import logging
 import math
 import signal
+from pathlib import Path
 
 import websockets
 
-from vitalsign import merge
+from vitalsign import display, merge
 from vitalsign.hds import DEFAULT_ALLOWED_NETWORKS
 from vitalsign.protocols import HDS_DEFAULT_PORT, Vitals
 from vitalsign.sources import DEMO, HDS, SOURCE_HELP, SourceSpec, resolve_specs
+from vitalsign.zones import ZoneTracker
 
 log = logging.getLogger("bridge")
+
+DISPLAY_FILE = Path(__file__).resolve().parent / display.FILENAME
+DISPLAY_POLL_SECONDS = 0.5
 
 # All currently-connected overlay.html clients, so a reading can be fanned
 # out to every open browser source (normally just one, but nothing stops
@@ -53,12 +58,22 @@ class Hub:
     def __init__(self, source_count: int, fresh_seconds: float) -> None:
         self.merger = merge.Merger(source_count, fresh_seconds=fresh_seconds)
         self.latest_state: dict = {"type": "state", "state": merge.WAITING}
+        self.zones = ZoneTracker()
+        self.set_display(display.Display())
+
+    def set_display(self, settings: display.Display) -> None:
+        self.display_message = {"type": "display", **settings.as_dict()}
+        self.zones.max_hr = settings.max_hr
+        self._send(self.display_message)
+
+    def _with_zone(self, payload: dict) -> dict:
+        return {**payload, "zone": self.zones.update(payload["hr"])}
 
     def emitter(self, index: int):
         def emit(label: str, vitals: Vitals) -> None:
             payload = self.merger.update(index, merge.Reading(label, vitals))
             if payload is not None:
-                self._send(payload)
+                self._send(self._with_zone(payload))
 
         return emit
 
@@ -75,7 +90,7 @@ class Hub:
     def replay(self) -> list[dict]:
         """What a newly connected overlay should see first."""
         current = self.merger.payload()
-        return [self.latest_state] + ([current] if current else [])
+        return [self.display_message, self.latest_state] + ([self._with_zone(current)] if current else [])
 
     def _send(self, payload: dict) -> None:
         if CLIENTS:
@@ -108,6 +123,24 @@ def build_source(spec: SourceSpec, hub: Hub, index: int, args: argparse.Namespac
         scan_duration=args.scan_duration,
         read_period=args.read_period,
     )
+
+
+async def watch_display(path: Path, hub: Hub) -> None:
+    """Pass changes to overlay.json on to the overlays as they're saved.
+
+    A file that can't be used leaves the last good settings on screen: a
+    typo in a hand edit shouldn't restyle a live stream.
+    """
+    seen: object = object()  # never equal to a stamp, so the first pass always loads
+    while True:
+        stamp = display.stamp(path)
+        if stamp != seen:
+            seen = stamp
+            try:
+                hub.set_display(display.load(path))
+            except (OSError, ValueError) as e:
+                log.warning(f"Ignoring {path.name}: {e}")
+        await asyncio.sleep(DISPLAY_POLL_SECONDS)
 
 
 async def run_source(spec: SourceSpec, source, set_state) -> None:
@@ -218,6 +251,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         metavar="CIDR",
         help="Extra network allowed to send HDS readings, beyond private/LAN/Tailscale ranges",
     )
+    parser.add_argument(
+        "--display-file",
+        type=Path,
+        default=DISPLAY_FILE,
+        help="Overlay style and what it shows; changes apply while running (default: overlay.json beside this script)",
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args(argv)
     try:
@@ -257,6 +296,10 @@ async def main() -> None:
             CLIENTS.discard(websocket)
             log.info(f"Overlay disconnected ({len(CLIENTS)} total)")
 
+    # Started before the server, so the first overlay to connect already gets
+    # the saved style instead of a flash of the default one.
+    display_task = asyncio.create_task(watch_display(args.display_file, hub))
+
     # Bound to localhost only -- never reachable from the network -- plus
     # the Origin allowlist above as defense in depth against other local
     # browser tabs. Heart rate/SpO2 aren't secret once they're on stream,
@@ -268,6 +311,7 @@ async def main() -> None:
         asyncio.create_task(run_source(spec, src, hub.state_setter(i)))
         for i, (spec, src) in enumerate(zip(args.specs, sources, strict=True))
     ]
+    tasks.append(display_task)
 
     # SIGTERM is how stop_bridge.sh asks us to shut down; SIGINT covers
     # Ctrl-C during a manual foreground run. loop.add_signal_handler is

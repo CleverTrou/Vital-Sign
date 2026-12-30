@@ -88,6 +88,23 @@ def read_settings(path: Path) -> Settings:
     return settings
 
 
+def replace_file(path: Path, text: str) -> None:
+    """Write ``text`` to ``path`` in one step.
+
+    Something else may read the file at any moment (OBS automation runs the
+    start scripts, and the bridge watches overlay.json), so it's replaced
+    rather than truncated and rewritten in place.
+    """
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def write_sources(path: Path, sources: list[str], ws_port: int | None = None) -> None:
     """Set the sources, keeping everything else in the file as it was.
 
@@ -135,14 +152,4 @@ def write_sources(path: Path, sources: list[str], ws_port: int | None = None) ->
         out.append(new_line)
     if ws_port is not None and ws_port != DEFAULT_WS_PORT and not any(is_port.match(line) for line in out):
         out.append(port_line)
-    # The start scripts may read this file at any moment (OBS automation
-    # runs them), so replace it in one step instead of truncating and
-    # rewriting it in place.
-    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
-    tmp = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write("\n".join(out) + "\n")
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
+    replace_file(path, "\n".join(out) + "\n")

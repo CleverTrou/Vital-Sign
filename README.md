@@ -132,21 +132,26 @@ connections for Python if the firewall asks.
 
 ## Control app
 
-![The Vital Sign control window: status and Start/Stop at the top, the overlay's panel with the connection status beside it, the source list, the overlay's path with a Copy path button, and a collapsed log](docs/control-window.png)
+![The Vital Sign control window: status and Start/Stop at the top, the live readings with the connection status beside them, the source list, the overlay styles with switches for heart rate, SpO2, zone and graph, the overlay's path with a Copy path button, and a collapsed log](docs/control-window.png)
 
 A small window for starting and stopping the bridge, watching the live
-numbers, and choosing sources without editing files. From the top:
+numbers, and choosing sources and the overlay's look without editing files.
+From the top:
 
 - **Header:** the bridge's status, Restart, and one Start/Stop button.
-- **Readout:** a smaller copy of the overlay exactly as OBS shows it --
-  heart rate, SpO2 with its severity color and marker, and the 5-minute
-  trend, sized to its numbers. Beside it: the connection status and which
+- **Readout:** the live readings -- heart rate, SpO2 with its severity color
+  and marker, the heart-rate zone, and the 5-minute trend -- whichever of
+  them are switched on. It's laid out like the Classic style whatever style
+  OBS shows. Beside it: the connection status and which
   source each number comes from. It dims when readings stop, like the
   overlay.
 - **Sources:** top is preferred, the rest are fallbacks. Scan for Bluetooth
   devices, add a watch (HDS app) or demo readings from **Add**, reorder with
   ↑/↓, remove. With HDS listed, the exact address to give the watch app is
   shown underneath.
+- **Overlay style:** pick one of the five styles, what to show, and your
+  maximum heart rate for the zones (see [Styles and zones](#styles-and-zones)).
+  Changes show in OBS right away.
 - **OBS overlay:** the full path to `overlay.html`, with **Copy path**, for
   the Local file box of an OBS Browser Source (see "Add the overlay to OBS"
   below).
@@ -173,7 +178,7 @@ never pops a window over your stream.
 It's a front end to the same pieces OBS automation uses: source changes are
 written to `config.sh`/`config.ps1`, and Start/Stop run
 `start_bridge`/`stop_bridge`, so the app and Advanced Scene Switcher always
-agree. Closing the window leaves the bridge running -- a stream shouldn't
+agree. The overlay's look is written to `overlay.json`. Closing the window leaves the bridge running -- a stream shouldn't
 lose its overlay because a settings window closed. Use Stop for that.
 
 On macOS, Bluetooth permission is asked for "Vital Sign" the first time a
@@ -185,9 +190,58 @@ doesn't expose its controls to VoiceOver or other assistive tech. Everything
 it does is also available from the command line and the config files.
 
 To retake the screenshot above after changing the window, run
-`.venv/bin/python tools/screenshot_control_window.py` on a Mac in Dark Mode.
+`.venv/bin/python tools/screenshot_control_window.py` on a Mac.
 It opens the window with demo readings and placeholder values in place of
 your IP address and folder, starts nothing, and leaves your config alone.
+
+## Styles and zones
+
+![The five overlay styles: Classic, Minimal, Rings, Monitor and Bar, each showing 128 bpm in zone 2, 98% SpO2 and a graph](docs/styles.png)
+
+Choose a style and what it shows in the control app. The overlay in OBS
+changes at once, with nothing to refresh or restart.
+
+- **Classic:** the panel shown at the top of this page.
+- **Minimal:** no panel; outlined text straight over your scene.
+- **Bar:** everything on one line, for the top or bottom edge. A wide, low
+  Browser Source such as 800x60 suits it best.
+- **Rings:** a dial each for heart rate (filling toward your maximum) and SpO2.
+- **Monitor:** a bedside monitor. **Its trace is decoration, not an ECG:**
+  these devices only report a heart rate, so the overlay draws one made-up
+  beat at that rate. With reduced motion turned on in the system settings,
+  it shows the ordinary graph instead.
+
+Heart rate, SpO2, the zone and the graph can each be switched off, as long as
+one stays on. The zone starts switched off.
+
+**Zones** are shares of your maximum heart rate. Set yours in the control app
+(190 until you do); 220 minus your age is a common, rough estimate.
+
+| Zone | Share of maximum | With a maximum of 190 |
+| --- | --- | --- |
+| Rest | under 50% | under 95 bpm |
+| Z1 Warm-up | 50-60% | 95-113 |
+| Z2 Easy | 60-70% | 114-132 |
+| Z3 Moderate | 70-80% | 133-151 |
+| Z4 Hard | 80-90% | 152-170 |
+| Z5 Max | 90% and up | 171 and up |
+
+While the zone is shown, the heart and the graph take its color. Dropping
+back a zone takes 2 bpm more than entering it, so a heart rate on the
+boundary doesn't make the colors flicker.
+
+**Without the control app:** the settings live in `overlay.json` next to
+`bridge.py`. The bridge picks up changes within a second. Anything left out
+keeps its default, and if the file has a mistake, the overlay keeps its last
+look and `bridge.log` says what's wrong.
+
+```json
+{
+  "style": "rings",
+  "show": { "hr": true, "spo2": true, "zone": true, "trend": false },
+  "max_hr": 185
+}
+```
 
 ## Brand
 
@@ -218,7 +272,8 @@ addresses stay monospaced (Menlo / Consolas).
 
 **Color.** One brand color, Pulse `#ff4d6d`, used for heart rate and the
 mark. Green, yellow and red mean SpO2 severity and nothing else, so the
-brand never reads as a warning. The overlay itself stays unbranded: no
+brand never reads as a warning. Heart-rate zones run from slate through
+blue, violet and pink to Pulse, which keeps clear of those. The overlay itself stays unbranded: no
 logo or wordmark over a streamer's content.
 
 **Social preview.** `docs/social-preview.png` is the 1280×640 picture
@@ -260,7 +315,13 @@ Social preview**. GitHub doesn't read it from the repo.
   taken off -- the SpO2 half of the panel hides, so the widget narrows to
   heart rate alone (at the same size, not scaled up to fill the box). It
   comes back as soon as an SpO2 value arrives. The delay is
-  `SPO2_HIDE_MS` in `overlay.html`.
+  `SPO2_HIDE_MS` in `overlay.html`. If SpO2 is the only thing switched on,
+  it stays.
+- The bridge watches `overlay.json` and sends the style, the switches and the
+  maximum heart rate to every open overlay over the same WebSocket, also
+  through the tunnel to [OBS on another computer](#obs-on-another-computer).
+  It works out the zone too ([`vitalsign/zones.py`](vitalsign/zones.py)) and
+  sends it with each reading, so the overlay and the control app always agree.
 - A BPM trend sparkline (last 5 minutes) sits below the numbers, entirely
   client-side — `bridge.py` doesn't buffer any history, `overlay.html` just
   keeps a rolling window of the same readings it already gets over the
@@ -393,7 +454,8 @@ On the computer running OBS:
    Tailscale is the easy way; nothing needs to be opened to the public.
 3. Copy `overlay.html` and the `assets/fonts` folder there, keeping them
    side by side, and add the overlay as a local-file Browser Source as in
-   step 2 above.
+   step 2 above. After updating Vital Sign, copy `overlay.html` again: an
+   older copy keeps working but ignores new settings such as the style.
 
 On this computer, put the connection details in `~/.ssh/config` and name
 that alias in `config.sh`:
@@ -656,7 +718,8 @@ connection attempt happened at all.
 ## Customizing the overlay
 
 `overlay.html` is a single file — edit the CSS variables at the top
-(`--hr-color`, `--spo2-good/warn/bad`) or the layout directly. No build step;
+(`--hr-color`, `--zone-0` to `--zone-5`, `--spo2-good/warn/bad`) or the
+layout directly. No build step;
 just refresh the OBS browser source after saving. To use a different
 typeface, change `body`'s `font-family` (and drop the `@font-face` rules if
 you no longer want the bundled one).
@@ -690,14 +753,16 @@ pill, since either one changing size can change the natural size) rather
 than assuming a fixed reference size, so it keeps working from whatever
 the CSS actually produces.
 
-To remove the BPM trend graph entirely: delete the `.trend-row` div from
-the HTML and the `resizeTrendViewBox()`/`setInterval(drawTrend, ...)` calls
-near the bottom of the script. `drawTrend`/`resizeTrendViewBox` have no
-visible effect without the DOM elements they target (they return early),
-and `recordHr` keeps recording into memory regardless either way — both
-are harmless left in place, but there's no reason to leave the dead calls
-in if you're not using the graph.
+To hide the BPM trend graph, switch off **Graph** in the control app.
 To change the window length, edit `TREND_WINDOW_MS` (currently 5 minutes).
+
+To add a style of your own: add an id and a name to `STYLES` in
+[`vitalsign/display.py`](vitalsign/display.py), the same id to `STYLES` in
+`overlay.html`'s script, and a `body[data-style="..."]` block next to the
+others in its CSS. Then run `.venv/bin/python tools/make_style_images.py`
+(needs Chrome or Chromium, and ImageMagick) for its thumbnail and the picture
+under [Styles and zones](#styles-and-zones). `tests/test_overlay.py` checks every style with every combination of
+switches in headless Chrome, and is skipped if there's no Chrome.
 
 ## Security & privacy
 
@@ -743,7 +808,7 @@ To change the window length, edit `TREND_WINDOW_MS` (currently 5 minutes).
   comment in `bridge.py`.
 - **What's excluded from git** (see `.gitignore`): `config.sh`/`config.ps1`
   (contain your device's BLE address — a device identifier, not a secret, but
-  no reason to publish it), `bridge.log`/`bridge.out.log` (may contain
+  no reason to publish it), `overlay.json` (your maximum heart rate), `bridge.log`/`bridge.out.log` (may contain
   historical readings), and `.bridge.pid`/`.tunnel.pid`. Only the `.example` templates
   are tracked.
 - **BLE pairing**: connecting means the device briefly can't be reached by
@@ -761,8 +826,9 @@ To change the window length, edit `TREND_WINDOW_MS` (currently 5 minutes).
 `overlay.html` doesn't rely on color alone to signal SpO2 severity — low
 readings get a small ▲/⚠ marker badge next to the number, in addition to
 the color change, so the state is legible without color perception. The
-heartbeat pulse animation respects
-`prefers-reduced-motion`. `aria-live` regions and labels are included for
+heart-rate zone is likewise spelled out by name, with one filled segment per
+zone, next to its color. The heartbeat pulse animation and the Monitor
+style's moving trace respect `prefers-reduced-motion`. `aria-live` regions and labels are included for
 the (secondary) case of opening the file directly in a browser tab rather
 than through OBS, which renders to video and isn't accessible to assistive
 tech regardless of the page's own markup. The BPM trend sparkline is

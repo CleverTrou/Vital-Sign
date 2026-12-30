@@ -13,8 +13,8 @@ Outputs (committed, so nobody needs these tools just to run the app):
   assets/icon/vitalsign.ico              Windows, 16-256 px
   assets/icon/vitalsign-{256,512}.png    window/Dock icon for Tk
   assets/icon/ui/*.png                   30 px header icon and readout hearts
-                                         (normal and dimmed) for the control
-                                         window
+                                         (each heart-rate zone's color, normal
+                                         and dimmed) for the control window
   assets/icon/appearances.png            preview of the macOS 26+ variants
   <app>/Contents/Resources/{vitalsign.icns,Assets.car} for both app bundles
 
@@ -100,10 +100,12 @@ def build_ui_pngs(tmp: Path) -> None:
     )
     render(plate, 30, ui / "header-icon.png")
     heart = (SRC / "heart.svg").read_text()
-    for name, color in (("heart.png", brand.PULSE), ("heart-stale.png", brand.blend(brand.PULSE, brand.PANEL, brand.STALE_OPACITY))):
-        svg = tmp / name.replace(".png", ".svg")
-        svg.write_text(heart.replace('fill="#ff4d6d"', f'fill="{color}"'))
-        render(svg, 30, ui / name)
+    hearts = {"heart": brand.PULSE} | {f"heart-zone-{zone}": color for zone, color in enumerate(brand.ZONES)}
+    for name, color in hearts.items():
+        for suffix, shade in (("", color), ("-stale", brand.blend(color, brand.PANEL, brand.STALE_OPACITY))):
+            svg = tmp / f"{name}{suffix}.svg"
+            svg.write_text(heart.replace('fill="#ff4d6d"', f'fill="{shade}"'))
+            render(svg, 30, ui / f"{name}{suffix}.png")
 
 
 def build_asset_catalog(tmp: Path) -> Path:
