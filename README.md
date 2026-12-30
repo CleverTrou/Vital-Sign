@@ -759,10 +759,12 @@ To change the window length, edit `TREND_WINDOW_MS` (currently 5 minutes).
 To add a style of your own: add an id and a name to `STYLES` in
 [`vitalsign/display.py`](vitalsign/display.py), the same id to `STYLES` in
 `overlay.html`'s script, and a `body[data-style="..."]` block next to the
-others in its CSS. Then run `.venv/bin/python tools/make_style_images.py`
-(needs Chrome or Chromium, and ImageMagick) for its thumbnail and the picture
-under [Styles and zones](#styles-and-zones). `tests/test_overlay.py` checks every style with every combination of
-switches in headless Chrome, and is skipped if there's no Chrome.
+others in its CSS. For its thumbnail and the picture under
+[Styles and zones](#styles-and-zones), give it a size in `SHEET` in
+`tools/make_style_images.py` and run that with `.venv/bin/python` (needs
+Chrome or Chromium, and ImageMagick). `tests/test_overlay.py` checks every
+style with every combination of switches in headless Chrome, and is skipped
+if there's no Chrome.
 
 ## Security & privacy
 

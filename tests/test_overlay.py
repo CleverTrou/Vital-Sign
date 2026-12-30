@@ -68,12 +68,16 @@ setTimeout(async () => {
     if (!mark.width || farthest > dial.width * 0.385) problems.push(`rings: the mark at ${spo2}% is on the ring`);
   }
   // The trace only runs in its own style, and draws something when it does.
+  // With reduced motion, the ordinary graph is there instead.
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduced !== REDUCED_MOTION) problems.push("the browser ignored the motion setting");
   const inked = () => pulseTrace.width > 0 && pulseTrace.getContext("2d").getImageData(0, 0, pulseTrace.width, pulseTrace.height).data.some((v) => v);
   const all = { hr: true, spo2: true, zone: true, trend: true };
   sendToOverlay({ type: "display", style: "monitor", show: all, max_hr: 190 });
   reading(71, 98, 0);
   playFrames(1000);
-  if (!inked()) problems.push("monitor: no trace");
+  if (inked() === reduced) problems.push("monitor: " + (reduced ? "trace despite reduced motion" : "no trace"));
+  if (hrTrend.getBoundingClientRect().width > 0 !== reduced) problems.push("monitor: graph " + (reduced ? "missing" : "under the trace"));
   reading(null, 98, null);
   playFrames(1000);
   if (inked()) problems.push("monitor: trace without a heart rate");
@@ -107,14 +111,22 @@ class SharedConstantsTest(unittest.TestCase):
 
 @unittest.skipUnless(CHROME, "needs Chrome or Chromium")
 class LayoutTest(unittest.TestCase):
-    def test_every_style_with_every_combination_of_parts(self):
-        probe = PROBE.replace("STYLES_UNDER_TEST", json.dumps(list(display.STYLES)))
+    def check(self, styles, reduced_motion):
+        probe = PROBE.replace("STYLES_UNDER_TEST", json.dumps(styles))
+        probe = probe.replace("REDUCED_MOTION", json.dumps(reduced_motion))
+        motion = "--force-prefers-reduced-motion" if reduced_motion else "--force-prefers-no-reduced-motion"
         dom = chrome(
-            CHROME, page([], (600, 180), extra=probe), "--virtual-time-budget=5000", "--dump-dom", size=(800, 600)
+            CHROME, page([], (600, 180), extra=probe), motion, "--virtual-time-budget=5000", "--dump-dom", size=(800, 600)
         )
         report = re.search(r'<pre id="problems">(.*?)</pre>', dom, re.DOTALL).group(1)
         self.assertTrue(report, "the page never finished its checks")
         self.assertEqual(json.loads(report), [])
+
+    def test_every_style_with_every_combination_of_parts(self):
+        self.check(list(display.STYLES), reduced_motion=False)
+
+    def test_reduced_motion(self):
+        self.check(["monitor"], reduced_motion=True)
 
 
 if __name__ == "__main__":

@@ -559,7 +559,7 @@ class App:
         heading = ttk.Frame(outer)
         heading.pack(fill="x", pady=(8, 6))
         ttk.Label(heading, text="Overlay style", style="Heading.TLabel").pack(side="left")
-        self.display_note = ttk.Label(heading, style="Muted.TLabel")
+        self.display_note = ttk.Label(heading, style="Note.TLabel")
         self.display_note.pack(side="left", padx=(8, 0))
 
         self.style_var = tk.StringVar(master=self.root)
@@ -604,7 +604,7 @@ class App:
         for event in ("<Return>", "<FocusOut>"):
             self.max_hr_box.bind(event, lambda _e: self._save_max_hr(done=True))
         ttk.Label(
-            outer, style="Muted.TLabel",
+            outer, style="Note.TLabel",
             text="Zones are shares of your max heart rate. 220 minus your age is a common estimate.",
         ).pack(fill="x", pady=(4, 0))
 
@@ -643,11 +643,11 @@ class App:
         self._display_stamp = display.stamp(DISPLAY_FILE)
         try:
             self.display = display.load(DISPLAY_FILE)
-            self.display_note.configure(text="Changes show in OBS right away", foreground="gray")
+            self.display_note.configure(text="Changes show in OBS right away")
         except (OSError, ValueError) as e:
             # The bridge does the same: keep what was last good.
-            note = fit_text(f"Can't use {DISPLAY_FILE.name}: {e}", self.fonts.small, 440)
-            self.display_note.configure(text=note, foreground=brand.LOG_ERROR)
+            note = fit_text(f"⚠\ufe0e Can't use {DISPLAY_FILE.name}: {e}", self.fonts.small, 440)
+            self.display_note.configure(text=note)
         self._show_display()
 
     def _show_display(self) -> None:
