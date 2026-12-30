@@ -14,19 +14,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Four new overlay styles besides the original (now called Classic): Minimal,
   Bar, Rings and Monitor. Pick one in the control app and OBS changes at once,
   with nothing to refresh or restart. The Monitor style's moving trace is
-  decoration drawn from your heart rate, not an ECG. ([#N](https://github.com/CleverTrou/Vital-Sign/pull/N))
+  decoration drawn from your heart rate, not an ECG. ([#19](https://github.com/CleverTrou/Vital-Sign/pull/19))
 - Heart-rate zones: the zone's name and a five-step bar, with the heart and
   the graph in the zone's color. They're off until you tick **Zone** in the
-  control app, where you also set your maximum heart rate. ([#N](https://github.com/CleverTrou/Vital-Sign/pull/N))
+  control app, where you also set your maximum heart rate. ([#19](https://github.com/CleverTrou/Vital-Sign/pull/19))
 - Switches for showing heart rate, SpO2, the zone and the graph. The settings
-  are saved in `overlay.json`, which can also be edited by hand. ([#N](https://github.com/CleverTrou/Vital-Sign/pull/N))
+  are saved in `overlay.json`, which can also be edited by hand. ([#19](https://github.com/CleverTrou/Vital-Sign/pull/19))
 
 ### Changed
 
 - The demo source's heart rate now climbs and falls between about 72 and 126
-  bpm, to show several zones. ([#N](https://github.com/CleverTrou/Vital-Sign/pull/N))
+  bpm, to show several zones. ([#19](https://github.com/CleverTrou/Vital-Sign/pull/19))
 - If OBS runs on another computer, copy the new `overlay.html` there to get
-  the styles, zones and switches. ([#N](https://github.com/CleverTrou/Vital-Sign/pull/N))
+  the styles, zones and switches. ([#19](https://github.com/CleverTrou/Vital-Sign/pull/19))
 
 ## [0.4.0] - 2026-12-18
 
