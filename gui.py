@@ -670,7 +670,9 @@ class App:
         try:
             current = display.load(DISPLAY_FILE)
         except (OSError, ValueError):
-            current = self.display  # replaces a file that can't be used
+            # Replaces a file that can't be used. A copy, so that a failed
+            # save leaves this window showing what the overlay still does.
+            current = display.from_dict(self.display.as_dict())
         change(current)
         try:
             display.save(DISPLAY_FILE, current)

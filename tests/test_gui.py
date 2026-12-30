@@ -360,12 +360,16 @@ class GuiTest(unittest.TestCase):
 
     def test_failed_overlay_save_shows_what_is_really_saved(self):
         self.app.set_style("bar")
-        with mock.patch.object(self.gui.display, "save", side_effect=OSError("disk full")), mock.patch.object(
-            self.gui.messagebox, "showerror"
-        ) as showerror:
-            self.app.set_style("rings")
-        showerror.assert_called_once()
-        self.assertEqual(self.app.style_var.get(), "bar")
+        for broken_file_too in (False, True):
+            if broken_file_too:
+                self.gui.DISPLAY_FILE.write_text("{oops")
+            with mock.patch.object(self.gui.display, "save", side_effect=OSError("disk full")), mock.patch.object(
+                self.gui.messagebox, "showerror"
+            ) as showerror:
+                self.app.set_style("rings")
+                self.app.set_part("zone", True)
+            self.assertEqual(showerror.call_count, 2)
+            self.assertEqual((self.app.style_var.get(), self.app.show_vars["zone"].get()), ("bar", False))
 
     def test_log_summary_line(self):
         line, color = self.gui.short_log_line("2026-10-11 21:20:58,376 INFO Overlay connected (1 total)")

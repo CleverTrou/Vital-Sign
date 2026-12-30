@@ -64,14 +64,14 @@ def shoot(executable: str, style: str, size: tuple[int, int], scale: float, out:
 
 def sheet(executable: str, pictures: dict[str, Path], out: Path) -> None:
     cells = "".join(
-        f'<figure class="{style}"><img src="data:image/png;base64,{base64.b64encode(p.read_bytes()).decode()}">'
+        f'<figure class="{style}"><img src="data:image/png;base64,{base64.b64encode(p.read_bytes()).decode()}" alt="">'
         f"<figcaption>{html.escape(display.STYLES[style])}</figcaption></figure>"
         for style, p in pictures.items()
     )
     font = (brand.FONT_DIR / "AtkinsonHyperlegible-Bold.ttf").as_uri()
     chrome(
         executable,
-        f"""<!doctype html><meta charset="utf-8"><style>
+        f"""<!doctype html><html lang="en"><meta charset="utf-8"><title>Vital Sign overlay styles</title><style>
         @font-face {{ font-family: A; src: url("{font}"); }}
         body {{ margin: 0; padding: 20px; background: #14162a; font: 20px/28px A, sans-serif; color: #f5f5f7;
                display: grid; grid-template-columns: 560px 560px; gap: 12px 20px; }}

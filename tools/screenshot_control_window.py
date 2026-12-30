@@ -157,18 +157,23 @@ def main() -> None:
             app.events.put(("message", reading))  # keeps the panel from dimming as stale
             root.after(1000, feed)
 
+        errors: list[Exception] = []
+
         def capture() -> None:
             root.update()
             try:
                 draw_window("Vital Sign", out)
-            finally:
-                root.destroy()
+            except Exception as e:  # noqa: BLE001 -- Tk would only print it; raised again below
+                errors.append(e)
+            root.destroy()
 
         feed()
         root.after(int(SETTLE_S * 1000), capture)
         root.mainloop()
         for p in patches:
             p.stop()
+    if errors:
+        raise errors[0]
     print(out)
 
 
