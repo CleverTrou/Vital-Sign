@@ -3,6 +3,9 @@
 config.sh
 config.ps1
 
+# Your overlay style and toggles, written by the control app.
+overlay.json
+
 # Runtime state from start/stop_bridge.sh|.ps1.
 .bridge.pid
 .tunnel.pid

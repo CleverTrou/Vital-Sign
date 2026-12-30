@@ -37,6 +37,19 @@
     --spo2-good: #4ade80;
     --spo2-warn: #facc15;
     --spo2-bad: #f87171;
+    /* Heart-rate zones, cool to hot. They end on --hr-color and keep clear of
+       green and yellow, which mean SpO2 severity. Same as ZONES in
+       vitalsign/brand.py. */
+    --zone-0: #94a3b8;
+    --zone-1: #38bdf8;
+    --zone-2: #6d8dff;
+    --zone-3: #a879ff;
+    --zone-4: #f062d0;
+    --zone-5: #ff4d6d;
+    /* What heart rate is drawn in right now: --hr-color, or the zone's color
+       while zones are shown (see .panel[data-zone]). */
+    --hr-now: var(--hr-color);
+    --track: rgba(255, 255, 255, 0.18);
   }
   html, body {
     margin: 0;
@@ -108,7 +121,8 @@
   .hr-icon {
     width: 40px;
     height: 40px;
-    fill: var(--hr-color);
+    fill: var(--hr-now);
+    transition: fill 0.6s ease;
     transform-origin: center;
     animation: beat 1s ease-in-out infinite;
   }
@@ -141,6 +155,13 @@
      section collapses instead of sitting there as "--". See SPO2_HIDE_MS. */
   .panel.no-spo2 #spo2Divider, .panel.no-spo2 #spo2Metric { display: none; }
 
+  /* What's switched off in the control app (overlay.json's "show"). */
+  .panel.hide-spo2 #spo2Divider, .panel.hide-spo2 #spo2Metric,
+  .panel.hide-hr #spo2Divider, .panel.hide-hr #hrMetric,
+  .panel.hide-zone .zone-row,
+  .panel.hide-trend .trend-row,
+  .panel.no-numbers .metrics-row { display: none; }
+
   .spo2-value {
     font-size: 56px;
     font-weight: 700;
@@ -162,6 +183,25 @@
 
   .divider { width: 1px; height: 48px; background: rgba(255, 255, 255, 0.2); }
 
+  /* Heart-rate zone: its name, and one filled segment per zone from 1 to 5.
+     The name and the count carry it without the color (WCAG 1.4.1). Like the
+     trend, it takes the numbers' width and never sets it, so the panel
+     doesn't change size with the name. */
+  .zone-row { display: flex; align-items: center; gap: 12px; width: 0; min-width: 100%; }
+  .zone-label { font-size: 18px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+  .zone-bar { display: flex; flex: 1; gap: 4px; min-width: 40px; }
+  .zone-bar i { flex: 1; height: 8px; border-radius: 4px; background: var(--track); transition: background 0.6s ease; }
+  .panel[data-zone="0"] { --hr-now: var(--zone-0); }
+  .panel[data-zone="1"] { --hr-now: var(--zone-1); }
+  .panel[data-zone="2"] { --hr-now: var(--zone-2); }
+  .panel[data-zone="3"] { --hr-now: var(--zone-3); }
+  .panel[data-zone="4"] { --hr-now: var(--zone-4); }
+  .panel[data-zone="5"] { --hr-now: var(--zone-5); }
+  .panel[data-zone="1"] .zone-bar i:nth-child(-n+1),
+  .panel[data-zone="2"] .zone-bar i:nth-child(-n+2),
+  .panel[data-zone="3"] .zone-bar i:nth-child(-n+3),
+  .panel[data-zone="4"] .zone-bar i:nth-child(-n+4),
+  .panel[data-zone="5"] .zone-bar i { background: var(--hr-now); }
   /* BPM trend sparkline -- last 5 minutes. Single series, so per the
      dataviz style guide: reuse --hr-color rather than a new palette, no
      legend/axis/gridlines (the big number above already labels it), 2px
@@ -175,11 +215,13 @@
      derives from the trend's own previous width, holds the panel open, and
      the panel can't narrow when the SpO2 section hides. */
   .trend-row { height: 44px; width: 0; min-width: 100%; }
+  /* With neither number showing there's no width to take. */
+  :where(.panel.no-numbers) :is(.zone-row, .trend-row) { width: 240px; min-width: 240px; }
   .hr-trend { width: 100%; height: 100%; display: block; overflow: visible; }
-  .hr-trend-area { fill: var(--hr-color); opacity: 0.12; stroke: none; }
+  .hr-trend-area { fill: var(--hr-now); opacity: 0.12; stroke: none; }
   .hr-trend-line {
     fill: none;
-    stroke: var(--hr-color);
+    stroke: var(--hr-now);
     stroke-width: 2;
     stroke-linejoin: round;
     stroke-linecap: round;
@@ -190,9 +232,121 @@
        big the box gets. non-scaling-stroke would fight that scale. */
   }
   .hr-trend-dot {
-    fill: var(--hr-color);
+    fill: var(--hr-now);
     stroke: rgb(18, 20, 24); /* approximates the panel's own surface color, since it sits under a semi-transparent+blur background rather than a flat one */
     stroke-width: 2;
+  }
+
+  /* Only the Rings and Monitor styles use these; see below. */
+  .dial, .pulse-trace { display: none; }
+
+  /* ---- Styles ----------------------------------------------------------
+     Classic is everything above. The others restyle the same markup from
+     body[data-style], which the control app sets (STYLES in
+     vitalsign/display.py). To add one: an id there, a block here, and its
+     name in STYLES in the script below. */
+
+  /* Minimal: no panel. The dark outline and shadow keep it readable over
+     whatever is behind it. */
+  body[data-style="minimal"] .panel { background: none; backdrop-filter: none; padding: 10px 14px; gap: 8px; }
+  body[data-style="minimal"] :is(.value, .spo2-value, .unit, .zone-label) {
+    /* Shadows rather than -webkit-text-stroke, which older OBS browsers
+       draw on top of the letters instead of behind them. */
+    --edge: rgba(0, 0, 0, 0.8);
+    text-shadow:
+      2px 0 var(--edge), -2px 0 var(--edge), 0 2px var(--edge), 0 -2px var(--edge),
+      1.4px 1.4px var(--edge), -1.4px 1.4px var(--edge), 1.4px -1.4px var(--edge), -1.4px -1.4px var(--edge),
+      0 2px 8px rgba(0, 0, 0, 0.7);
+    opacity: 1;
+  }
+  body[data-style="minimal"] .metrics-row { gap: 24px; }
+  body[data-style="minimal"] .divider { visibility: hidden; margin: 0 -10px; }
+  body[data-style="minimal"] .hr-icon { stroke: rgba(0, 0, 0, 0.75); stroke-width: 3px; paint-order: stroke fill; overflow: visible; }
+  body[data-style="minimal"] .hr-trend { filter: drop-shadow(0 0 1.5px #000) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.8)); }
+  body[data-style="minimal"] .zone-bar i { background: rgba(0, 0, 0, 0.45); box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55); }
+
+  /* Bar: everything on one line, for the top or bottom edge of a scene. */
+  body[data-style="bar"] .panel { flex-direction: row; align-items: center; gap: 20px; padding: 9px 24px; border-radius: 999px; }
+  body[data-style="bar"] .metrics-row { gap: 20px; }
+  body[data-style="bar"] .metric { gap: 7px; }
+  body[data-style="bar"] :is(.value, .spo2-value) { font-size: 30px; }
+  body[data-style="bar"] .unit { font-size: 14px; }
+  body[data-style="bar"] .hr-icon { width: 22px; height: 22px; }
+  body[data-style="bar"] .spo2-marker { font-size: 13px; }
+  body[data-style="bar"] .divider { height: 26px; }
+  body[data-style="bar"] .zone-row { width: auto; min-width: 0; gap: 10px; }
+  body[data-style="bar"] .zone-bar { width: 84px; flex: none; }
+  /* After the segments, so the room kept for longer names reads as the gap
+     before the graph. */
+  body[data-style="bar"] .zone-label { order: 1; font-size: 16px; }
+  body[data-style="bar"] .trend-row { width: 150px; min-width: 150px; height: 28px; }
+
+  /* Rings: a dial per number. Heart rate fills toward the maximum heart
+     rate set in the control app, SpO2 toward 100%. */
+  body[data-style="rings"] .panel { background: none; backdrop-filter: none; padding: 6px; align-items: center; }
+  body[data-style="rings"] .panel:not(.hide-zone) { min-width: 224px; } /* the zone row needs more than one dial's width */
+  body[data-style="rings"] .metrics-row { gap: 16px; }
+  body[data-style="rings"] .divider { display: none; }
+  body[data-style="rings"] .metric { position: relative; flex-direction: column; align-items: center; gap: 2px; width: 156px; height: 156px; }
+  body[data-style="rings"] .metric > :not(.dial) { position: relative; }
+  body[data-style="rings"] .dial { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+  body[data-style="rings"] :is(.value, .spo2-value) { font-size: 46px; }
+  /* Above the number, where the other dial has its heart: beside it, the
+     mark would sit on the ring. */
+  body[data-style="rings"] .spo2-marker { position: absolute; left: 50%; bottom: 100%; margin: 0; transform: translateX(-50%); font-size: 20px; line-height: 1.2; }
+  body[data-style="rings"] .unit { font-size: 15px; }
+  body[data-style="rings"] .hr-icon { width: 22px; height: 22px; }
+  body[data-style="rings"] :is(.zone-row, .trend-row) { box-sizing: border-box; padding: 8px 14px; border-radius: 14px; background: rgba(10, 12, 16, 0.6); }
+  body[data-style="rings"] .trend-row { height: 52px; }
+  .dial circle { fill: none; stroke-width: 9; }
+  .dial .face { fill: rgba(10, 12, 16, 0.6); }
+  .dial .groove { stroke: var(--track); }
+  .dial .level { stroke-linecap: round; transform: rotate(-90deg); transform-origin: center; transition: stroke-dasharray 0.6s ease, stroke 0.6s ease; }
+  #hrDial .level { stroke: var(--hr-now); }
+
+  /* Monitor: a bedside monitor. Its sweeping trace is drawn from the heart
+     rate alone -- decoration, not an ECG. */
+  body[data-style="monitor"] .panel {
+    display: grid;
+    grid-template-columns: 300px auto;
+    align-items: center;
+    gap: 6px 22px;
+    padding: 14px 22px 14px 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(3, 6, 10, 0.88);
+    backdrop-filter: none;
+  }
+  body[data-style="monitor"] .panel:is(.hide-trend, .no-numbers.hide-zone) { grid-template-columns: auto; padding-left: 22px; }
+  body[data-style="monitor"] .trend-row {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: stretch;
+    box-sizing: border-box;
+    width: 300px;
+    min-width: 300px;
+    height: auto;
+    min-height: 96px;
+    position: relative;
+    border-radius: 6px;
+    background:
+      repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 20px),
+      repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 20px);
+  }
+  body[data-style="monitor"] :is(.hr-trend, .pulse-trace) { position: absolute; inset: 0; width: 100%; height: 100%; }
+  body[data-style="monitor"] .pulse-trace { display: block; }
+  body[data-style="monitor"] .hr-trend { display: none; }
+  body[data-style="monitor"] .metrics-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  body[data-style="monitor"] .divider { display: none; }
+  body[data-style="monitor"] .metric { justify-content: flex-end; }
+  body[data-style="monitor"] :is(.value, .spo2-value) { font-size: 48px; }
+  body[data-style="monitor"] #hrValue { color: var(--hr-now); transition: color 0.6s ease; }
+  body[data-style="monitor"] .hr-icon { width: 20px; height: 20px; margin-right: auto; }
+  body[data-style="monitor"] .unit { width: 40px; font-size: 16px; }
+  body[data-style="monitor"] .zone-row { gap: 10px; }
+  @media (prefers-reduced-motion: reduce) {
+    body[data-style="monitor"] .pulse-trace { display: none; }
+    body[data-style="monitor"] .hr-trend { display: block; }
   }
 
   .status {
@@ -226,7 +380,12 @@
   <div id="stage">
     <div class="panel" id="panel">
       <div class="metrics-row">
-        <div class="metric" role="group" aria-label="Heart rate">
+        <div class="metric" id="hrMetric" role="group" aria-label="Heart rate">
+          <svg class="dial" id="hrDial" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+            <circle class="face" cx="50" cy="50" r="49"></circle>
+            <circle class="groove" cx="50" cy="50" r="43"></circle>
+            <circle class="level" cx="50" cy="50" r="43" pathLength="100" stroke-dasharray="0 200" visibility="hidden"></circle>
+          </svg>
           <svg class="hr-icon" id="hrIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path d="M12 21s-7.5-4.6-10-9.1C.3 8.6 1.7 4.9 5.2 4.1 7.5 3.6 9.8 4.6 12 7c2.2-2.4 4.5-3.4 6.8-2.9 3.5.8 4.9 4.5 3.2 7.8-2.5 4.5-10 9.1-10 9.1z"/>
           </svg>
@@ -235,9 +394,18 @@
         </div>
         <div class="divider" id="spo2Divider" aria-hidden="true"></div>
         <div class="metric" id="spo2Metric" role="group" aria-label="Blood oxygen saturation">
+          <svg class="dial" id="spo2Dial" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+            <circle class="face" cx="50" cy="50" r="49"></circle>
+            <circle class="groove" cx="50" cy="50" r="43"></circle>
+            <circle class="level" cx="50" cy="50" r="43" pathLength="100" stroke-dasharray="0 200" visibility="hidden"></circle>
+          </svg>
           <span class="spo2-value" id="spo2Value" aria-live="polite" aria-atomic="true"><span id="spo2Number">--</span><span class="spo2-marker" id="spo2Marker" aria-hidden="true"></span></span>
           <span class="unit">SpO&#8322;</span>
         </div>
+      </div>
+      <div class="zone-row" role="group" aria-label="Heart-rate zone">
+        <span class="zone-label" id="zoneLabel" aria-live="polite">--</span>
+        <span class="zone-bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
       </div>
       <div class="trend-row">
         <svg class="hr-trend" id="hrTrend" aria-hidden="true" focusable="false">
@@ -245,6 +413,7 @@
           <polyline class="hr-trend-line" id="hrTrendLine"></polyline>
           <circle class="hr-trend-dot" id="hrTrendDot" r="4" visibility="hidden"></circle>
         </svg>
+        <canvas class="pulse-trace" id="pulseTrace" aria-hidden="true"></canvas>
       </div>
     </div>
     <div class="status" id="status" role="status" aria-live="polite"></div>
@@ -267,6 +436,20 @@
   const hrTrendArea = document.getElementById("hrTrendArea");
   const hrTrendLine = document.getElementById("hrTrendLine");
   const hrTrendDot = document.getElementById("hrTrendDot");
+  const zoneLabel = document.getElementById("zoneLabel");
+  const pulseTrace = document.getElementById("pulseTrace");
+  const hrDial = document.querySelector("#hrDial .level");
+  const spo2Dial = document.querySelector("#spo2Dial .level");
+
+  // Style, toggles and maximum heart rate, as chosen in the control app.
+  // bridge.py sends them when we connect and again whenever they change.
+  // The last ones are remembered so that a reloaded overlay looks right
+  // even before it reaches the bridge.
+  const STYLES = ["classic", "minimal", "bar", "rings", "monitor"]; // ids in vitalsign/display.py
+  const ZONE_NAMES = ["Rest", "Warm-up", "Easy", "Moderate", "Hard", "Max"]; // NAMES in vitalsign/zones.py
+  const DISPLAY_KEY = "vital-sign-display";
+  let display = { style: "classic", show: { hr: true, spo2: true, zone: false, trend: true }, max_hr: 190 };
+  let zone = null;
 
   // If no message arrives for this long, treat the data as stale (ring
   // off/BLE dropped/bridge crashed) rather than keep showing a frozen
@@ -375,22 +558,33 @@
     ];
   }
 
+  // Runs fn with the SpO2 section showing, if it's only hidden for lack of
+  // readings. The classes are put back before the browser renders, so
+  // nothing flickers.
+  function withFullPanel(fn) {
+    const hidden = ["no-spo2", "no-numbers"].filter((c) => panel.classList.contains(c));
+    if (display.show.spo2) panel.classList.remove(...hidden);
+    const result = fn();
+    panel.classList.add(...hidden);
+    return result;
+  }
+
+  let stageScale = 1;
+
   function rescaleStage() {
     stage.style.transform = "none";
     // The scale comes from the full panel, SpO2 included, even while that
     // section is hidden -- otherwise hiding it would make the widget
     // *bigger* (the narrower panel would be scaled up to fill the box)
-    // instead of just narrower. The class is put back before the browser
-    // renders, so nothing flickers.
-    const hidden = panel.classList.contains("no-spo2");
-    panel.classList.remove("no-spo2");
-    const [fullW, fullH] = naturalSize();
-    panel.classList.toggle("no-spo2", hidden);
+    // instead of just narrower.
+    const [fullW, fullH] = withFullPanel(naturalSize);
     const [naturalW, naturalH] = naturalSize();
-    const scale = Math.min(window.innerWidth / fullW, window.innerHeight / fullH);
-    const offsetX = (window.innerWidth - naturalW * scale) / 2;
-    const offsetY = (window.innerHeight - naturalH * scale) / 2;
-    stage.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${scale})`;
+    stageScale = Math.min(window.innerWidth / fullW, window.innerHeight / fullH);
+    // Never past the box, should the panel ever be bigger without SpO2.
+    stageScale = Math.min(stageScale, window.innerWidth / naturalW, window.innerHeight / naturalH);
+    const offsetX = (window.innerWidth - naturalW * stageScale) / 2;
+    const offsetY = (window.innerHeight - naturalH * stageScale) / 2;
+    stage.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${stageScale})`;
   }
 
   // .panel's natural size changes with digit count (2 vs. 3-digit HR,
@@ -408,7 +602,6 @@
   window.addEventListener("resize", rescaleStage);
 
   function resizeTrendViewBox() {
-    if (!hrTrend) return; // trend-row markup removed -- see "Customizing the overlay" in the README
     // Map data straight to real pixel coordinates rather than an abstract
     // viewBox stretched with preserveAspectRatio -- simpler, and matches
     // #stage's own scaling approach: one uniform transform on the outside
@@ -425,10 +618,9 @@
   // window resize -- without this, the viewBox could go stale and the
   // sparkline's horizontal proportions would be subtly off until the next
   // window resize happened to correct it.
-  if (hrTrend) new ResizeObserver(resizeTrendViewBox).observe(hrTrend);
+  new ResizeObserver(resizeTrendViewBox).observe(hrTrend);
 
   function drawTrend() {
-    if (!hrTrend) return; // trend-row markup removed -- see "Customizing the overlay" in the README
     pruneHistory(Date.now());
     if (hrHistory.length < 2) {
       hrTrendLine.setAttribute("points", "");
@@ -487,11 +679,149 @@
   let lastSpo2At = Date.now();
 
   function updateSpo2Visibility() {
-    const hide = Date.now() - lastSpo2At > SPO2_HIDE_MS;
-    if (hide !== panel.classList.contains("no-spo2")) {
+    const { hr, spo2, zone, trend } = display.show;
+    // If SpO2 is all that's switched on, it stays: "--" beats an empty panel.
+    const hide = (hr || zone || trend) && Date.now() - lastSpo2At > SPO2_HIDE_MS;
+    const noNumbers = !hr && (!spo2 || hide);
+    if (hide !== panel.classList.contains("no-spo2") || noNumbers !== panel.classList.contains("no-numbers")) {
       panel.classList.toggle("no-spo2", hide);
+      panel.classList.toggle("no-numbers", noNumbers);
       rescaleStage();
     }
+  }
+
+  function showZone(value) {
+    zone = value ?? null;
+    const known = zone !== null && ZONE_NAMES[zone] !== undefined;
+    zoneLabel.textContent = !known ? "--" : zone === 0 ? ZONE_NAMES[0] : `Z${zone} ${ZONE_NAMES[zone]}`;
+    // The attribute also colors the heart and the graph, so it's only set
+    // while zones are shown.
+    if (known && display.show.zone) panel.dataset.zone = zone;
+    else delete panel.dataset.zone;
+  }
+
+  // Fill one of the Rings style's dials to `percent` (null: empty). The gap
+  // is longer than the circle, so the dash never repeats.
+  function setDial(level, percent) {
+    level.setAttribute("visibility", percent === null ? "hidden" : "visible");
+    if (percent !== null) level.setAttribute("stroke-dasharray", `${Math.min(100, Math.max(0, percent))} 200`);
+  }
+
+  function applyDisplay(msg) {
+    display = {
+      style: STYLES.includes(msg.style) ? msg.style : "classic",
+      show: { ...display.show, ...msg.show },
+      max_hr: msg.max_hr > 0 ? msg.max_hr : display.max_hr,
+    };
+    document.body.dataset.style = display.style;
+    for (const [part, on] of Object.entries(display.show)) panel.classList.toggle(`hide-${part}`, !on);
+    showZone(zone);
+    updateSpo2Visibility();
+    reserveNumberWidths();
+    rescaleStage();
+    resizeTrendViewBox();
+    pulse.update();
+    try {
+      localStorage.setItem(DISPLAY_KEY, JSON.stringify(display));
+    } catch { /* storage can be switched off; only the remembered look is lost */ }
+  }
+
+  // The Monitor style's sweeping trace: one made-up heartbeat shape repeated
+  // at the current heart rate. The devices only report a rate, so there's no
+  // real waveform to show.
+  const pulse = (() => {
+    const SWEEP_MS = 4000; // left edge to right edge
+    const GAP_PX = 18; // blank strip ahead of the pen
+    const STEP_MS = 2; // finer than a frame, or the narrow spike gets skipped
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    // [position in the beat, width, height] of the P, Q, R, S and T bumps.
+    const BUMPS = [[0.18, 0.025, 0.12], [0.265, 0.009, -0.12], [0.29, 0.011, 1], [0.317, 0.011, -0.26], [0.52, 0.045, 0.27]];
+    const shape = (p) => BUMPS.reduce((y, [at, w, h]) => y + h * Math.exp(-((p - at) ** 2) / (2 * w * w)), 0);
+    const ctx = pulseTrace.getContext("2d");
+    let frame = null, last = 0, clock = 0, phase = 0, bpm = null, w = 0, h = 0;
+
+    const wanted = () =>
+      display.style === "monitor" && display.show.trend && bpm !== null && !panel.classList.contains("stale") && !reducedMotion.matches;
+
+    // The canvas has to be as sharp as the scaled-up stage it sits in.
+    function resize() {
+      const ratio = Math.min(4, Math.max(1, stageScale * window.devicePixelRatio));
+      const [cw, ch] = [Math.round(pulseTrace.clientWidth * ratio), Math.round(pulseTrace.clientHeight * ratio)];
+      if (cw !== pulseTrace.width || ch !== pulseTrace.height) {
+        [pulseTrace.width, pulseTrace.height] = [cw, ch]; // also clears it
+        clock = 0;
+      }
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      [w, h] = [pulseTrace.clientWidth, pulseTrace.clientHeight];
+    }
+
+    const x = () => ((clock % SWEEP_MS) / SWEEP_MS) * w;
+    const y = () => h * (0.72 - 0.56 * shape(phase));
+
+    function draw(now) {
+      frame = null;
+      if (!wanted()) return;
+      const elapsed = Math.min(now - last, 100); // after a pause, carry on rather than jump
+      last = now;
+      ctx.strokeStyle = getComputedStyle(panel).getPropertyValue("--hr-now");
+      ctx.lineWidth = 2.5;
+      ctx.lineJoin = ctx.lineCap = "round";
+      ctx.clearRect(x() + 1.5, 0, GAP_PX, h);
+      ctx.beginPath();
+      ctx.moveTo(x(), y());
+      for (let t = 0; t < elapsed; t += STEP_MS) {
+        const before = x();
+        clock += STEP_MS;
+        phase = (phase + (STEP_MS * bpm) / 60000) % 1;
+        if (x() < before) { // back to the left edge
+          ctx.stroke();
+          ctx.clearRect(0, 0, GAP_PX, h);
+          ctx.beginPath();
+          ctx.moveTo(x(), y());
+        } else {
+          ctx.lineTo(x(), y());
+        }
+      }
+      ctx.stroke();
+      frame = requestAnimationFrame(draw);
+    }
+
+    return {
+      setRate(rate) {
+        bpm = rate > 0 ? rate : null;
+        if (bpm === null) ctx.clearRect(0, 0, w, h);
+        this.update();
+      },
+      // Start if it should be running; draw() stops by itself.
+      update() {
+        if (!wanted()) return;
+        resize();
+        if (frame === null) {
+          last = performance.now();
+          frame = requestAnimationFrame(draw);
+        }
+      },
+    };
+  })();
+
+  function clearHr() {
+    hrValue.textContent = "--";
+    showZone(null);
+    setDial(hrDial, null);
+    pulse.setRate(null);
+  }
+
+  function clearSpo2() {
+    spo2Number.textContent = "--";
+    spo2Marker.textContent = "";
+    spo2Value.style.color = ""; // don't let "--" inherit a stale severity color from the last real reading
+    spo2Value.removeAttribute("aria-label");
+    setDial(spo2Dial, null);
+  }
+
+  function clearReadings() {
+    clearHr();
+    clearSpo2();
   }
 
   function applyReading(msg) {
@@ -501,20 +831,12 @@
 
     if (!msg.worn) {
       setStatus("Not worn");
-      hrValue.textContent = "--";
-      spo2Number.textContent = "--";
-      spo2Marker.textContent = "";
-      spo2Value.style.color = ""; // don't let "--" inherit a stale severity color from the last real reading
-      spo2Value.removeAttribute("aria-label");
+      clearReadings();
       return;
     }
     if (msg.calibrating) {
       setStatus("Calibrating…");
-      hrValue.textContent = "--";
-      spo2Number.textContent = "--";
-      spo2Marker.textContent = "";
-      spo2Value.style.color = "";
-      spo2Value.removeAttribute("aria-label");
+      clearReadings();
       return;
     }
 
@@ -529,8 +851,11 @@
       recordHr(msg.hr);
       drawTrend();
       hrIcon.style.animationDuration = (60 / msg.hr) + "s";
+      showZone(msg.zone);
+      setDial(hrDial, (msg.hr / display.max_hr) * 100);
+      pulse.setRate(msg.hr);
     } else {
-      hrValue.textContent = "--";
+      clearHr();
     }
 
     if (msg.spo2 != null) {
@@ -539,11 +864,10 @@
       spo2Marker.textContent = severity.marker;
       spo2Value.style.color = severity.css; // inherited by both child spans
       spo2Value.setAttribute("aria-label", `${msg.spo2} percent, ${severity.label}`);
+      spo2Dial.style.stroke = severity.css;
+      setDial(spo2Dial, msg.spo2);
     } else {
-      spo2Number.textContent = "--";
-      spo2Marker.textContent = "";
-      spo2Value.style.color = "";
-      spo2Value.removeAttribute("aria-label");
+      clearSpo2();
     }
   }
 
@@ -569,6 +893,7 @@
       const msg = JSON.parse(event.data);
       if (msg.type === "reading") applyReading(msg);
       else if (msg.type === "state") applyState(msg);
+      else if (msg.type === "display") applyDisplay(msg);
     };
     ws.onclose = () => {
       setStatus("Bridge offline — retrying…");
@@ -578,33 +903,39 @@
     ws.onerror = () => ws.close(); // triggers onclose's retry above
   }
 
-  // Widest value each number can show, measured in the real font, so the
-  // panel keeps one width whatever the digits are (see the #hrValue CSS).
+  // Widest text each number (and the zone's name) can show, measured in the
+  // real font at the current style's size, so the panel keeps one width
+  // whatever the digits are (see the .metric CSS).
   function reserveNumberWidths() {
-    const probe = document.createElement("span");
-    probe.style.cssText = "position:absolute; visibility:hidden; white-space:nowrap";
-    stage.appendChild(probe);
-    // offsetWidth is the layout width, unaffected by #stage's scale().
-    const measure = (cls, html) => {
-      probe.className = cls;
-      probe.innerHTML = html;
-      return probe.offsetWidth;
-    };
-    const widest = [..."0123456789"].reduce((a, d) => (measure("value", d) > measure("value", a) ? d : a));
-    const marked = (m) => measure("spo2-value", widest.repeat(2) + "%" + `<span class="spo2-marker">${m}</span>`);
-    const widestHr = measure("value", widest.repeat(3));
-    const widestSpo2 = Math.max(measure("spo2-value", "100%"), marked("▲"), marked("⚠︎"));
-    probe.remove();
-    // Each metric's box = its current width with the value swapped for the
-    // widest one it can show.
-    for (const [value, widestValue] of [[hrValue, widestHr], [spo2Value, widestSpo2]]) {
-      const metric = value.parentElement;
-      metric.style.minWidth = "";
-      const others = metric.offsetWidth - value.offsetWidth;
-      metric.style.minWidth = others + widestValue + 1 + "px";
-    }
+    withFullPanel(() => {
+      const probe = document.createElement("span");
+      probe.style.cssText = "position:absolute; visibility:hidden; white-space:nowrap";
+      stage.appendChild(probe);
+      // offsetWidth is the layout width, unaffected by #stage's scale().
+      const measure = (cls, html) => {
+        probe.className = cls;
+        probe.innerHTML = html;
+        return probe.offsetWidth;
+      };
+      const widest = [..."0123456789"].reduce((a, d) => (measure("value", d) > measure("value", a) ? d : a));
+      // With the marker's span even when it's empty: its margin still counts.
+      const spo2Width = (digits, marker) => measure("spo2-value", `${digits}%<span class="spo2-marker">${marker}</span>`);
+      const widestHr = measure("value", widest.repeat(3));
+      const widestSpo2 = Math.max(spo2Width("100", ""), spo2Width(widest.repeat(2), "▲"), spo2Width(widest.repeat(2), "⚠︎"));
+      const widestZone = Math.max(...ZONE_NAMES.map((name, i) => measure("zone-label", i ? `Z${i} ${name}` : name)));
+      probe.remove();
+      zoneLabel.style.minWidth = widestZone + 1 + "px";
+      // Each metric's box = its current width with the value swapped for the
+      // widest one it can show. The Rings style's dials have a fixed size.
+      for (const [value, widestValue] of [[hrValue, widestHr], [spo2Value, widestSpo2]]) {
+        const metric = value.parentElement;
+        metric.style.minWidth = "";
+        if (display.style === "rings" || !metric.offsetWidth) continue; // offsetWidth is 0 when switched off
+        const others = metric.offsetWidth - value.offsetWidth;
+        metric.style.minWidth = others + widestValue + 1 + "px";
+      }
+    });
   }
-  reserveNumberWidths();
   // Again once the bundled font has loaded: the first pass may have measured
   // a fallback font.
   document.fonts.ready.then(() => {
@@ -613,8 +944,13 @@
     resizeTrendViewBox();
   });
 
-  rescaleStage(); // establish the initial scale before any data arrives
-  resizeTrendViewBox(); // establish the initial viewBox before any data arrives
+  // Establishes the initial widths, scale and trend viewBox before any data
+  // arrives, from the look this overlay had last time if there was one.
+  let remembered = null;
+  try {
+    remembered = JSON.parse(localStorage.getItem(DISPLAY_KEY));
+  } catch { /* no storage, or not JSON: start from the defaults */ }
+  applyDisplay(remembered ?? display);
   // Readings drive most redraws, but nothing else ages old points out of
   // the 5-minute window while the ring is off/disconnected -- without
   // this, the trend line would just freeze mid-shape instead of visibly

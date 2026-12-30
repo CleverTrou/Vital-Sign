@@ -15,6 +15,7 @@ ICON_DIR = ROOT / "assets" / "icon"
 ICON_PNG = ICON_DIR / "vitalsign-256.png"
 ICON_ICO = ICON_DIR / "vitalsign.ico"
 UI_DIR = ICON_DIR / "ui"  # 30 px images for the control window (tools/build_icons.py)
+STYLE_DIR = ROOT / "assets" / "styles"  # the overlay styles' thumbnails (tools/make_style_images.py)
 
 BRAND_FAMILY = "Atkinson Hyperlegible"
 FONT_FILES = ("AtkinsonHyperlegible-Regular.ttf", "AtkinsonHyperlegible-Bold.ttf")
@@ -27,10 +28,13 @@ PANEL = "#12142a"
 INK = "#f5f5f7"
 INK_MUTED = "#b1b2b9"  # ink at 70% over the panel
 DIVIDER = "#41434f"  # white at 20% over the panel
-TREND_AREA = "#30182f"  # pulse at 12% over the panel
+TRACK = "#3d3e50"  # white at 18% over the panel
 SPO2_GOOD = "#4ade80"
 SPO2_WARN = "#facc15"
 SPO2_BAD = "#f87171"
+# Heart-rate zones, cool to hot, by zone number. They end on Pulse and keep
+# clear of green and yellow, which mean SpO2 severity.
+ZONES = ("#94a3b8", "#38bdf8", "#6d8dff", "#a879ff", "#f062d0", PULSE)
 RUNNING = "#2fa04f"
 STARTING = "#c98a00"
 LOG_WARNING = "#c98a00"
